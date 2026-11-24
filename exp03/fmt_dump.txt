@@ -1,0 +1,961 @@
+==================================================
+0 '实验编号：03  四川师大   微信小程序开发   实验报告      年  月 日' style=Normal
+pPr: <w:pPr>
+  <w:rPr>
+    <w:rFonts w:ascii="宋体" w:hAnsi="宋体"/>
+  </w:rPr>
+</w:pPr>
+
+  run '实验编号：' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+</w:rPr>
+
+  run '0' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体"/>
+  <w:u w:val="single"/>
+</w:rPr>
+
+  run '3' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+  <w:u w:val="single"/>
+</w:rPr>
+
+  run ' ' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+</w:rPr>
+
+  run ' ' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+  <w:sz w:val="32"/>
+  <w:u w:val="double"/>
+</w:rPr>
+
+  run '四川师大' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+  <w:b/>
+  <w:bCs/>
+  <w:sz w:val="32"/>
+  <w:u w:val="double"/>
+</w:rPr>
+
+  run ' ' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+  <w:b/>
+  <w:bCs/>
+  <w:sz w:val="24"/>
+  <w:szCs w:val="21"/>
+  <w:u w:val="double"/>
+</w:rPr>
+
+  run '  ' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+  <w:b/>
+  <w:bCs/>
+  <w:sz w:val="24"/>
+  <w:szCs w:val="21"/>
+  <w:u w:val="double"/>
+</w:rPr>
+
+  run '微信小程序开发' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+  <w:b/>
+  <w:bCs/>
+  <w:sz w:val="24"/>
+  <w:szCs w:val="21"/>
+  <w:u w:val="double"/>
+</w:rPr>
+
+  run ' ' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+  <w:b/>
+  <w:bCs/>
+  <w:sz w:val="24"/>
+  <w:szCs w:val="21"/>
+  <w:u w:val="double"/>
+</w:rPr>
+
+  run '  ' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+  <w:b/>
+  <w:bCs/>
+  <w:sz w:val="24"/>
+  <w:szCs w:val="21"/>
+  <w:u w:val="double"/>
+</w:rPr>
+
+  run '实验报告 ' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+  <w:b/>
+  <w:bCs/>
+  <w:sz w:val="32"/>
+  <w:u w:val="double"/>
+</w:rPr>
+
+  run '  ' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+  <w:b/>
+  <w:bCs/>
+</w:rPr>
+
+  run ' ' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+  <w:b/>
+  <w:bCs/>
+  <w:u w:val="single"/>
+</w:rPr>
+
+  run '  ' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+  <w:b/>
+  <w:bCs/>
+  <w:u w:val="single"/>
+</w:rPr>
+
+  run '年' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+</w:rPr>
+
+  run '  ' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+  <w:b/>
+  <w:bCs/>
+  <w:u w:val="single"/>
+</w:rPr>
+
+  run '月' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+</w:rPr>
+
+  run ' ' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+  <w:b/>
+  <w:bCs/>
+  <w:u w:val="single"/>
+</w:rPr>
+
+  run '日' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+</w:rPr>
+
+==================================================
+1 '  XXXX学院   级   班   实验名称： 极简清单小程序                             _' style=Normal
+pPr: <w:pPr>
+  <w:tabs>
+    <w:tab w:val="left" w:pos="2130"/>
+    <w:tab w:val="left" w:pos="2520"/>
+    <w:tab w:val="left" w:pos="3225"/>
+    <w:tab w:val="left" w:pos="3360"/>
+    <w:tab w:val="left" w:pos="3570"/>
+    <w:tab w:val="left" w:pos="3780"/>
+    <w:tab w:val="left" w:pos="5460"/>
+    <w:tab w:val="left" w:pos="5880"/>
+    <w:tab w:val="right" w:pos="8306"/>
+  </w:tabs>
+  <w:rPr>
+    <w:u w:val="single"/>
+  </w:rPr>
+</w:pPr>
+
+  run ' ' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+  <w:b/>
+  <w:u w:val="single"/>
+</w:rPr>
+
+  run ' ' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体"/>
+  <w:b/>
+  <w:u w:val="single"/>
+</w:rPr>
+
+  run 'XXXX' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+  <w:b/>
+  <w:u w:val="single"/>
+</w:rPr>
+
+  run '学' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+  <w:b/>
+  <w:u w:val="single"/>
+</w:rPr>
+
+  run '院' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+  <w:b/>
+  <w:u w:val="single"/>
+</w:rPr>
+
+  run '  ' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+  <w:u w:val="single"/>
+</w:rPr>
+
+  run ' ' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+  <w:u w:val="single"/>
+</w:rPr>
+
+  run '级' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+</w:rPr>
+
+  run ' ' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+  <w:u w:val="single"/>
+</w:rPr>
+
+  run ' ' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+  <w:u w:val="single"/>
+</w:rPr>
+
+  run ' ' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+  <w:u w:val="single"/>
+</w:rPr>
+
+  run '班   实验名称：' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+</w:rPr>
+
+  run ' ' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+  <w:u w:val="single"/>
+</w:rPr>
+
+  run '极简清单小程序' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+  <w:u w:val="single"/>
+</w:rPr>
+
+  run '   ' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+  <w:u w:val="single"/>
+</w:rPr>
+
+  run '          ' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+  <w:u w:val="single"/>
+</w:rPr>
+
+  run ' ' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+  <w:u w:val="single"/>
+</w:rPr>
+
+  run '              ' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+  <w:u w:val="single"/>
+</w:rPr>
+
+  run ' ' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+  <w:u w:val="single"/>
+</w:rPr>
+
+  run '_' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+  <w:u w:val="single"/>
+</w:rPr>
+
+==================================================
+2 '姓名：               学号：               指导老师：__李巍__     实验成绩:_ A _' style=Normal
+pPr: <w:pPr>
+  <w:tabs>
+    <w:tab w:val="left" w:pos="2130"/>
+    <w:tab w:val="left" w:pos="2520"/>
+    <w:tab w:val="left" w:pos="3225"/>
+    <w:tab w:val="left" w:pos="3360"/>
+    <w:tab w:val="left" w:pos="3570"/>
+    <w:tab w:val="left" w:pos="3780"/>
+    <w:tab w:val="left" w:pos="5460"/>
+    <w:tab w:val="left" w:pos="5880"/>
+    <w:tab w:val="right" w:pos="8306"/>
+  </w:tabs>
+  <w:rPr>
+    <w:rFonts w:ascii="宋体" w:hAnsi="宋体"/>
+    <w:u w:val="single"/>
+  </w:rPr>
+</w:pPr>
+
+  run '姓名：' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+</w:rPr>
+
+  run '         ' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体"/>
+  <w:u w:val="single"/>
+</w:rPr>
+
+  run '  ' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+</w:rPr>
+
+  run '    ' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+</w:rPr>
+
+  run '学号：' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+</w:rPr>
+
+  run '          ' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体"/>
+  <w:u w:val="single"/>
+</w:rPr>
+
+  run '    ' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+</w:rPr>
+
+  run ' ' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+</w:rPr>
+
+  run '指导老师：' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+</w:rPr>
+
+  run '__' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+  <w:u w:val="single"/>
+</w:rPr>
+
+  run '李巍' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+  <w:u w:val="single"/>
+</w:rPr>
+
+  run '__' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+  <w:u w:val="single"/>
+</w:rPr>
+
+  run '   ' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+</w:rPr>
+
+  run '  ' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+</w:rPr>
+
+  run '实验成绩' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+</w:rPr>
+
+  run ':' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+</w:rPr>
+
+  run '_' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体"/>
+  <w:u w:val="single"/>
+</w:rPr>
+
+  run ' ' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体"/>
+  <w:u w:val="single"/>
+</w:rPr>
+
+  run 'A' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:hint="eastAsia"/>
+  <w:u w:val="single"/>
+</w:rPr>
+
+  run ' ' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体"/>
+  <w:u w:val="single"/>
+</w:rPr>
+
+  run '_' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体"/>
+  <w:u w:val="single"/>
+</w:rPr>
+
+==================================================
+3 '' style=Normal
+pPr: <w:pPr>
+  <w:tabs>
+    <w:tab w:val="left" w:pos="2130"/>
+    <w:tab w:val="left" w:pos="2520"/>
+    <w:tab w:val="left" w:pos="3225"/>
+    <w:tab w:val="left" w:pos="3360"/>
+    <w:tab w:val="left" w:pos="3780"/>
+    <w:tab w:val="left" w:pos="4200"/>
+    <w:tab w:val="left" w:pos="4620"/>
+    <w:tab w:val="left" w:pos="5040"/>
+    <w:tab w:val="left" w:pos="5460"/>
+    <w:tab w:val="left" w:pos="5880"/>
+    <w:tab w:val="right" w:pos="8306"/>
+  </w:tabs>
+  <w:rPr>
+    <w:rFonts w:ascii="宋体" w:hAnsi="宋体"/>
+  </w:rPr>
+</w:pPr>
+
+  run '' | <w:rPr>
+  <w:rFonts w:ascii="宋体" w:hAnsi="宋体"/>
+  <w:noProof/>
+  <w:u w:val="single"/>
+</w:rPr>
+
+==================================================
+4 '实验 03     极简清单小程序  ' style=Normal
+pPr: <w:pPr>
+  <w:jc w:val="center"/>
+  <w:rPr>
+    <w:b/>
+    <w:sz w:val="28"/>
+    <w:szCs w:val="28"/>
+  </w:rPr>
+</w:pPr>
+
+  run '实验' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+  <w:b/>
+  <w:sz w:val="28"/>
+  <w:szCs w:val="28"/>
+</w:rPr>
+
+  run ' 0' | <w:rPr>
+  <w:b/>
+  <w:sz w:val="28"/>
+  <w:szCs w:val="28"/>
+  <w:u w:val="single"/>
+</w:rPr>
+
+  run '3' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+  <w:b/>
+  <w:sz w:val="28"/>
+  <w:szCs w:val="28"/>
+  <w:u w:val="single"/>
+</w:rPr>
+
+  run ' ' | <w:rPr>
+  <w:b/>
+  <w:sz w:val="28"/>
+  <w:szCs w:val="28"/>
+  <w:u w:val="single"/>
+</w:rPr>
+
+  run ' ' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+  <w:b/>
+  <w:sz w:val="28"/>
+  <w:szCs w:val="28"/>
+</w:rPr>
+
+  run ' ' | <w:rPr>
+  <w:b/>
+  <w:sz w:val="28"/>
+  <w:szCs w:val="28"/>
+</w:rPr>
+
+  run '  ' | <w:rPr>
+  <w:b/>
+  <w:sz w:val="28"/>
+  <w:szCs w:val="28"/>
+  <w:u w:val="single"/>
+</w:rPr>
+
+  run '极简清单小程序' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+  <w:b/>
+  <w:sz w:val="28"/>
+  <w:szCs w:val="28"/>
+  <w:u w:val="single"/>
+</w:rPr>
+
+  run '  ' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+  <w:b/>
+  <w:sz w:val="28"/>
+  <w:szCs w:val="28"/>
+  <w:u w:val="single"/>
+</w:rPr>
+
+==================================================
+5 '实验目的及要求' style=Normal
+pPr: <w:pPr>
+  <w:numPr>
+    <w:ilvl w:val="0"/>
+    <w:numId w:val="2"/>
+  </w:numPr>
+</w:pPr>
+
+  run '实验目的及要求' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+==================================================
+6 '1.\t实验目的：' style=Normal
+pPr: <w:pPr>
+  <w:ind w:left="420"/>
+</w:pPr>
+
+  run '1.' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+  run '\t' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+  run '实验目的：' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+==================================================
+7 '了解小程序本地缓存的概念。' style=List Paragraph
+pPr: <w:pPr>
+  <w:pStyle w:val="a7"/>
+  <w:numPr>
+    <w:ilvl w:val="0"/>
+    <w:numId w:val="5"/>
+  </w:numPr>
+  <w:ind w:firstLineChars="0"/>
+</w:pPr>
+
+  run '了解小程序本地缓存的概念。' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+==================================================
+8 '掌握数据存储相关接口的用法。' style=List Paragraph
+pPr: <w:pPr>
+  <w:pStyle w:val="a7"/>
+  <w:numPr>
+    <w:ilvl w:val="0"/>
+    <w:numId w:val="5"/>
+  </w:numPr>
+  <w:ind w:firstLineChars="0"/>
+</w:pPr>
+
+  run '掌握数据存储相关接口的用法。' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+==================================================
+9 '掌握数据获取相关接口的用法。' style=List Paragraph
+pPr: <w:pPr>
+  <w:pStyle w:val="a7"/>
+  <w:numPr>
+    <w:ilvl w:val="0"/>
+    <w:numId w:val="5"/>
+  </w:numPr>
+  <w:ind w:firstLineChars="0"/>
+</w:pPr>
+
+  run '掌握数据获取相关接口的用法。' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+==================================================
+10 '掌握存储信息获取相关接口的用法。' style=List Paragraph
+pPr: <w:pPr>
+  <w:pStyle w:val="a7"/>
+  <w:numPr>
+    <w:ilvl w:val="0"/>
+    <w:numId w:val="5"/>
+  </w:numPr>
+  <w:ind w:firstLineChars="0"/>
+</w:pPr>
+
+  run '掌握存储信息获取相关接口的用法。' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+==================================================
+11 '掌握数据删除相关接口的用法。' style=List Paragraph
+pPr: <w:pPr>
+  <w:pStyle w:val="a7"/>
+  <w:numPr>
+    <w:ilvl w:val="0"/>
+    <w:numId w:val="5"/>
+  </w:numPr>
+  <w:ind w:firstLineChars="0"/>
+</w:pPr>
+
+  run '掌握数据删除相关接口的用法。' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+==================================================
+12 '掌握数据清空相关接口的用法。' style=List Paragraph
+pPr: <w:pPr>
+  <w:pStyle w:val="a7"/>
+  <w:numPr>
+    <w:ilvl w:val="0"/>
+    <w:numId w:val="5"/>
+  </w:numPr>
+  <w:ind w:firstLineChars="0"/>
+</w:pPr>
+
+  run '掌握数据清空相关接口的用法。' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+==================================================
+13 '2.\t实验要求：' style=Normal
+pPr: <w:pPr>
+  <w:ind w:left="420"/>
+</w:pPr>
+
+  run '2.' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+  run '\t' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+  run '实验要求：' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+==================================================
+14 '认真阅读并理解实验内容。' style=List Paragraph
+pPr: <w:pPr>
+  <w:pStyle w:val="a7"/>
+  <w:numPr>
+    <w:ilvl w:val="0"/>
+    <w:numId w:val="6"/>
+  </w:numPr>
+  <w:ind w:firstLineChars="0"/>
+</w:pPr>
+
+  run '认真阅读并理解实验内容。' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+==================================================
+15 '认真书写实验报告，记录实验主要流程。' style=List Paragraph
+pPr: <w:pPr>
+  <w:pStyle w:val="a7"/>
+  <w:numPr>
+    <w:ilvl w:val="0"/>
+    <w:numId w:val="6"/>
+  </w:numPr>
+  <w:ind w:firstLineChars="0"/>
+</w:pPr>
+
+  run '认真书写实验报告，记录实验主要流程。' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+==================================================
+16 '' style=Normal
+pPr: <w:pPr>
+  <w:ind w:left="420"/>
+</w:pPr>
+
+==================================================
+17 '实验内容' style=Normal
+pPr: <w:pPr>
+  <w:numPr>
+    <w:ilvl w:val="0"/>
+    <w:numId w:val="2"/>
+  </w:numPr>
+</w:pPr>
+
+  run '实验内容' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+==================================================
+18 '构建如下图所示的小程序页面，并实现相应的逻辑功能。' style=List Paragraph
+pPr: <w:pPr>
+  <w:pStyle w:val="a7"/>
+  <w:numPr>
+    <w:ilvl w:val="0"/>
+    <w:numId w:val="7"/>
+  </w:numPr>
+  <w:ind w:firstLineChars="0"/>
+</w:pPr>
+
+  run '构建如下图所示的小程序页面' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+  run '，并实现相应的逻辑功能。' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+==================================================
+19 '    ' style=Normal
+pPr: <w:pPr>
+  <w:jc w:val="center"/>
+</w:pPr>
+
+  run '' | <w:rPr>
+  <w:noProof/>
+</w:rPr>
+
+  run '  ' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+  run '' | <w:rPr>
+  <w:noProof/>
+</w:rPr>
+
+  run '  ' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+  run '' | <w:rPr>
+  <w:noProof/>
+</w:rPr>
+
+==================================================
+20 '' style=Normal
+pPr: <w:pPr>
+  <w:jc w:val="center"/>
+  <w:rPr>
+    <w:noProof/>
+  </w:rPr>
+</w:pPr>
+
+==================================================
+21 '' style=Normal
+pPr: <w:pPr>
+  <w:ind w:left="420"/>
+</w:pPr>
+
+==================================================
+22 '' style=Normal
+pPr: <w:pPr>
+  <w:jc w:val="center"/>
+  <w:rPr>
+    <w:noProof/>
+  </w:rPr>
+</w:pPr>
+
+==================================================
+23 '' style=Normal
+pPr: <w:pPr>
+  <w:jc w:val="center"/>
+  <w:rPr>
+    <w:noProof/>
+  </w:rPr>
+</w:pPr>
+
+==================================================
+24 '实验主要流程、基本操作或核心代码、算法片段（该部分如不够填写，请另加附页）' style=Normal
+pPr: <w:pPr>
+  <w:numPr>
+    <w:ilvl w:val="0"/>
+    <w:numId w:val="2"/>
+  </w:numPr>
+</w:pPr>
+
+  run '实验' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+  run '主要' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+  run '流程' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+  run '、基本操作' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+  run '或' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+  run '核心代码' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+  run '、算法' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+  run '片段' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+  run '（该部分' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+  run '如' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+  run '不够填写，请另加附页）' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+==================================================
+25 '' style=Normal
+pPr: <w:pPr>
+  <w:ind w:left="420"/>
+</w:pPr>
+
+==================================================
+26 '' style=Normal
+pPr: <w:pPr>
+  <w:ind w:left="420"/>
+</w:pPr>
+
+==================================================
+27 '' style=Normal
+pPr: <w:pPr>
+  <w:ind w:left="420"/>
+</w:pPr>
+
+==================================================
+28 '' style=Normal
+pPr: <w:pPr>
+  <w:ind w:left="420"/>
+</w:pPr>
+
+==================================================
+29 '实验结果的分析与评价（该部分如不够填写，请另加附页）' style=Normal
+pPr: <w:pPr>
+  <w:numPr>
+    <w:ilvl w:val="0"/>
+    <w:numId w:val="2"/>
+  </w:numPr>
+</w:pPr>
+
+  run '实验' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+  run '结果的分析与' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+  run '评价' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+  run '（该部分' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+  run '如' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+  run '不够填写，请另加附页）' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+==================================================
+30 '' style=Normal
+pPr: <w:pPr>
+  <w:ind w:left="420"/>
+</w:pPr>
+
+==================================================
+31 '' style=Normal
+pPr: <w:pPr>
+  <w:ind w:left="420"/>
+</w:pPr>
+
+==================================================
+32 '' style=Normal
+pPr: <w:pPr>
+  <w:ind w:left="420"/>
+</w:pPr>
+
+==================================================
+33 '' style=Normal
+pPr: <w:pPr>
+  <w:ind w:left="420"/>
+</w:pPr>
+
+==================================================
+34 '注：实验成绩等级分为（90－100分）优，（80－89分）良，(70-79分)中，（60－69分）及格，（59分）不及格。' style=Normal
+pPr: None
+  run '' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+  <w:noProof/>
+</w:rPr>
+
+  run '注：实验成绩等级分为（' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+  run '90' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+  run '－' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+  run '100' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+  run '分）优，（' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+  run '80' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+  run '－' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+  run '89' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+  run '分）良，' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+  run '(70-79' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+  run '分' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+  run ')' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+  run '中，（' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+  run '60' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+  run '－' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+  run '69' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+  run '分）及格，（' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+  run '59' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>
+
+  run '分）不及格。' | <w:rPr>
+  <w:rFonts w:hint="eastAsia"/>
+</w:rPr>

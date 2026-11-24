@@ -10,6 +10,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { listPois, planNavigation, type Poi, type NavigationResult, type TravelMode } from '../api/poi';
 import { loadAmap, type AmapMap, type AmapMarker, type AmapNamespace, type AmapOverlay } from '../utils/amapLoader';
+import TtsAudioPlayer from '../components/common/TtsAudioPlayer.vue';
 
 /** 西湖默认中心点 */
 const WEST_LAKE_CENTER: [number, number] = [120.1455, 30.245];
@@ -81,8 +82,8 @@ function bearingBetween(from: { lng: number; lat: number }, to: { lng: number; l
  */
 function myMarkerHtml(heading: number): string {
   return `<div style="width:36px;height:36px;transform:rotate(${heading}deg);">
-    <div style="width:0;height:0;margin:0 auto 2px;border-left:8px solid transparent;border-right:8px solid transparent;border-bottom:16px solid #3b82f6;filter:drop-shadow(0 1px 2px rgba(0,0,0,0.4));"></div>
-    <div style="width:14px;height:14px;margin:0 auto;border-radius:50%;background:#3b82f6;border:3px solid #fff;box-shadow:0 0 0 5px rgba(59,130,246,0.25);"></div>
+    <div style="width:0;height:0;margin:0 auto 2px;border-left:8px solid transparent;border-right:8px solid transparent;border-bottom:16px solid #526F61;filter:drop-shadow(0 1px 2px rgba(0,0,0,0.4));"></div>
+    <div style="width:14px;height:14px;margin:0 auto;border-radius:50%;background:#526F61;border:3px solid #fff;box-shadow:0 0 0 5px rgba(82,111,97,0.22);"></div>
   </div>`;
 }
 
@@ -101,6 +102,9 @@ const result = ref<NavigationResult | null>(null);
 const locating = ref(false);
 const myLocation = ref<{ lng: number; lat: number } | null>(null);
 const noticeMsg = ref('');
+const voiceOn = ref(true);
+const ttsSpeaking = ref(false);
+const ttsRef = ref<InstanceType<typeof TtsAudioPlayer> | null>(null);
 
 let amap: AmapNamespace | null = null;
 let map: AmapMap | null = null;
@@ -112,6 +116,15 @@ let centeredOnMe = false;
 let lastFix: { lng: number; lat: number } | null = null;
 let lastHeading = 0;
 let renderedHeading = 0;
+
+/** 到达判定半径（米） */
+const ARRIVE_RADIUS_METERS = 80;
+/** 到达后需停留时间，避免定位漂移误触发 */
+const ARRIVE_HOLD_MS = 3000;
+/** 已讲解过的景点，避免反复播报 */
+const arrivedPois = new Set<number>();
+let pendingArrivalId: number | null = null;
+let pendingArrivalTimer: ReturnType<typeof setTimeout> | null = null;
 
 /** 只有带坐标的景点才能参与导航 */
 const selectablePois = computed(() => pois.value.filter((poi) => poi.longitude !== null && poi.latitude !== null));
@@ -180,7 +193,7 @@ function renderMarkers(): void {
       ...(showLabels
         ? {
             label: {
-              content: `<span style="color:#dbeafe;font-size:12px;text-shadow:0 1px 3px rgba(0,0,0,0.9);">${poi.name}</span>`,
+              content: `<span style="color:#303A35;font-size:12px;text-shadow:0 0 3px #fff,0 1px 2px #fff;">${poi.name}</span>`,
               direction: 'top'
             }
           }
@@ -189,7 +202,7 @@ function renderMarkers(): void {
     marker.on('click', () => {
       destId.value = String(poi.id);
       noticeMsg.value = `终点已设为「${poi.name}」`;
-      if (originId.value) void planRoute();
+      if (originId.value) startPlan();
     });
     return marker;
   });
@@ -245,7 +258,7 @@ function drawRoute(nav: NavigationResult): void {
   if (nav.polyline.length === 0) return;
   routeLine = new amap.Polyline({
     path: nav.polyline.map((point) => [point.lng, point.lat]),
-    strokeColor: '#4fc3f7',
+    strokeColor: '#526F61',
     strokeWeight: 6,
     strokeOpacity: 0.9,
     lineJoin: 'round',
@@ -309,6 +322,7 @@ async function locateMe(): Promise<void> {
       myLocation.value = { lng, lat };
       locating.value = false;
       updateMyMarker(lng, lat, heading);
+      checkArrival(lng, lat);
     },
     (error) => {
       locating.value = false;
@@ -372,6 +386,7 @@ async function planRoute(): Promise<void> {
     );
     result.value = nav;
     drawRoute(nav);
+    announceRoute(nav, destination);
   } catch (error) {
     errorMsg.value = error instanceof Error ? error.message : '路径规划失败';
   } finally {
@@ -401,6 +416,134 @@ function formatDuration(seconds: number): string {
   return `约 ${hours} 小时 ${minutes % 60} 分钟`;
 }
 
+/**
+ * 计算两点之间的球面距离
+ * @param lng1 起点经度
+ * @param lat1 起点纬度
+ * @param lng2 终点经度
+ * @param lat2 终点纬度
+ * @returns 距离（米）
+ */
+function distanceMeters(lng1: number, lat1: number, lng2: number, lat2: number): number {
+  const earthRadius = 6371000;
+  const toRad = Math.PI / 180;
+  const dLat = (lat2 - lat1) * toRad;
+  const dLng = (lng2 - lng1) * toRad;
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(lat1 * toRad) * Math.cos(lat2 * toRad) * Math.sin(dLng / 2) ** 2;
+  return 2 * earthRadius * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+/**
+ * 语音播报，关闭语音时直接忽略
+ * @param text 播报文本
+ */
+function speakSafe(text: string): void {
+  if (!voiceOn.value || !text) return;
+  ttsRef.value?.speak(text);
+}
+
+/**
+ * 用户手势内触发规划：顺便完成音频解锁，并给出语音反馈
+ */
+function startPlan(): void {
+  if (planning.value) return;
+  speakSafe('正在为你规划路线');
+  void planRoute();
+}
+
+/**
+ * 规划成功后播报路线概况与第一条指令
+ * @param nav 规划结果
+ * @param destination 终点景点
+ */
+function announceRoute(nav: NavigationResult, destination: Poi): void {
+  const modeName = nav.mode === 'walking' ? '步行' : '驾车';
+  const firstStep = nav.steps[0]?.instruction?.trim() ?? '';
+  speakSafe(
+    `已为你规划${modeName}路线，前往${destination.name}，全程${formatDistance(nav.distance)}，${formatDuration(nav.duration)}。${firstStep}`
+  );
+}
+
+/** 清除到达判定的等待计时 */
+function clearPendingArrival(): void {
+  if (pendingArrivalTimer !== null) {
+    clearTimeout(pendingArrivalTimer);
+    pendingArrivalTimer = null;
+  }
+  pendingArrivalId = null;
+}
+
+/**
+ * 到达景点后讲解当前景点，并推荐附近的下一个景点
+ * @param poi 已到达的景点
+ */
+function narrateArrival(poi: Poi): void {
+  const desc = (poi.description ?? '').trim().slice(0, 180);
+  let text = `你已到达${poi.name}。`;
+  if (desc) text += desc;
+
+  let nearest: { poi: Poi; distance: number } | null = null;
+  for (const other of selectablePois.value) {
+    if (other.id === poi.id || arrivedPois.has(other.id)) continue;
+    const distance = distanceMeters(poi.longitude!, poi.latitude!, other.longitude!, other.latitude!);
+    if (!nearest || distance < nearest.distance) nearest = { poi: other, distance };
+  }
+  if (nearest && nearest.distance <= 2000) {
+    text += `附近还有${nearest.poi.name}，距离约${formatDistance(nearest.distance)}。`;
+  }
+  speakSafe(text);
+  noticeMsg.value = nearest && nearest.distance <= 2000
+    ? `已到达「${poi.name}」，附近推荐「${nearest.poi.name}」`
+    : `已到达「${poi.name}」`;
+}
+
+/**
+ * 根据当前位置判断是否到达景点，停留 3 秒后触发一次讲解
+ * @param lng 当前经度
+ * @param lat 当前纬度
+ */
+function checkArrival(lng: number, lat: number): void {
+  if (!result.value || !voiceOn.value) return;
+  const nearby = selectablePois.value.find(
+    (poi) =>
+      !arrivedPois.has(poi.id) &&
+      distanceMeters(lng, lat, poi.longitude!, poi.latitude!) <= ARRIVE_RADIUS_METERS
+  );
+  if (!nearby) {
+    clearPendingArrival();
+    return;
+  }
+  if (pendingArrivalId === nearby.id) return;
+
+  clearPendingArrival();
+  pendingArrivalId = nearby.id;
+  pendingArrivalTimer = setTimeout(() => {
+    pendingArrivalId = null;
+    pendingArrivalTimer = null;
+    if (!myLocation.value) return;
+    const stillHere =
+      distanceMeters(
+        myLocation.value.lng,
+        myLocation.value.lat,
+        nearby.longitude!,
+        nearby.latitude!
+      ) <= ARRIVE_RADIUS_METERS;
+    if (!stillHere) return;
+    arrivedPois.add(nearby.id);
+    narrateArrival(nearby);
+  }, ARRIVE_HOLD_MS);
+}
+
+/** 切换语音播报开关 */
+function toggleVoice(): void {
+  voiceOn.value = !voiceOn.value;
+  if (!voiceOn.value) ttsRef.value?.stop();
+}
+
+
+
 /** 出行方式切换后若已有结果，自动重算 */
 watch(mode, () => {
   if (result.value) void planRoute();
@@ -421,6 +564,8 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  clearPendingArrival();
+  ttsRef.value?.stop();
   if (locationWatchId !== null) {
     navigator.geolocation.clearWatch(locationWatchId);
     locationWatchId = null;
@@ -479,10 +624,27 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <button class="primary-btn" :disabled="planning" @click="planRoute">
+      <button class="primary-btn" :disabled="planning" @click="startPlan">
         {{ planning ? '规划中…' : '开始规划' }}
       </button>
+
+      <div class="field">
+        <span>语音播报</span>
+        <div class="voice-actions">
+          <button class="ghost-btn" @click="toggleVoice">{{ voiceOn ? '已开启' : '已关闭' }}</button>
+          <button v-if="ttsSpeaking" class="ghost-btn" @click="ttsRef?.stop()">停止讲解</button>
+        </div>
+      </div>
     </section>
+
+    <div class="tts-holder">
+      <TtsAudioPlayer
+        ref="ttsRef"
+        @started="ttsSpeaking = true"
+        @ended="ttsSpeaking = false"
+        @error="ttsSpeaking = false"
+      />
+    </div>
 
     <p v-if="errorMsg" class="state error">{{ errorMsg }}</p>
     <p v-if="noticeMsg" class="state notice">{{ noticeMsg }}</p>
@@ -508,10 +670,13 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .nav-page {
+  min-height: 100vh;
   max-width: 1080px;
   margin: 0 auto;
   padding: 32px 20px 60px;
-  color: #e8f3ff;
+  color: var(--color-text);
+  background: var(--color-bg);
+  font-family: var(--font-sans);
 }
 
 .page-header {
@@ -519,27 +684,40 @@ onBeforeUnmount(() => {
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
-  margin-bottom: 20px;
+  margin-bottom: 24px;
 }
 
 .page-header h1 {
   margin: 0 0 6px;
-  font-size: 26px;
+  font-size: 24px;
+  color: var(--color-text);
 }
 
 .page-header p {
   margin: 0;
-  color: #8fa9c6;
+  color: var(--color-text-2);
   font-size: 13px;
 }
 
 .ghost-btn {
-  border: 1px solid rgba(120, 170, 255, 0.3);
-  border-radius: 8px;
-  padding: 7px 14px;
-  background: transparent;
-  color: #a8c4e6;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text-2);
+  font-size: 13px;
   cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.ghost-btn:hover {
+  background: var(--color-bg);
+  border-color: var(--color-primary);
+  color: var(--color-primary);
 }
 
 .control-panel {
@@ -549,9 +727,19 @@ onBeforeUnmount(() => {
   align-items: end;
   padding: 18px;
   margin-bottom: 18px;
-  border-radius: 14px;
-  background: rgba(15, 33, 58, 0.75);
-  border: 1px solid rgba(120, 170, 255, 0.15);
+  border-radius: 8px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+}
+
+.voice-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tts-holder {
+  display: none;
 }
 
 .field {
@@ -559,58 +747,73 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 6px;
   font-size: 13px;
-  color: #8fa9c6;
+  color: var(--color-text-2);
 }
 
 .field select {
-  padding: 9px 10px;
-  border-radius: 8px;
-  border: 1px solid rgba(120, 170, 255, 0.25);
-  background: #0d1d33;
-  color: #e8f3ff;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text);
   font-size: 14px;
   outline: none;
+  transition: border-color 0.15s;
+}
+
+.field select:focus {
+  border-color: var(--color-primary);
 }
 
 .hint {
-  color: #7f9bb8;
+  color: var(--color-text-3);
   font-size: 12px;
   line-height: 1.4;
 }
 
 .mode-switch {
   display: flex;
-  border: 1px solid rgba(120, 170, 255, 0.25);
-  border-radius: 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
   overflow: hidden;
 }
 
 .mode-switch button {
   flex: 1;
-  padding: 9px 0;
+  height: 34px;
   border: none;
-  background: transparent;
-  color: #a8c4e6;
+  background: var(--color-surface);
+  color: var(--color-text-2);
+  font-size: 13px;
   cursor: pointer;
+  transition: background 0.15s, color 0.15s;
 }
 
 .mode-switch button.active {
-  background: rgba(79, 195, 247, 0.2);
-  color: #4fc3f7;
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  font-weight: 500;
 }
 
 .primary-btn {
-  height: 42px;
+  height: 36px;
   border: none;
-  border-radius: 8px;
-  background: linear-gradient(135deg, #1976d2, #4fc3f7);
-  color: #04101f;
-  font-weight: 600;
+  border-radius: var(--radius-sm);
+  background: var(--color-primary);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
+  transition: background 0.15s;
+}
+
+.primary-btn:hover:not(:disabled) {
+  background: var(--color-primary-hover);
 }
 
 .primary-btn:disabled {
-  opacity: 0.6;
+  opacity: 0.55;
   cursor: not-allowed;
 }
 
@@ -618,10 +821,10 @@ onBeforeUnmount(() => {
   width: 100%;
   height: 52vh;
   min-height: 340px;
-  border-radius: 14px;
+  border-radius: 8px;
   overflow: hidden;
-  border: 1px solid rgba(120, 170, 255, 0.15);
-  background: rgba(10, 22, 40, 0.6);
+  border: 1px solid var(--color-border);
+  background: var(--color-primary-soft);
 }
 
 .map.hidden {
@@ -630,24 +833,24 @@ onBeforeUnmount(() => {
 
 .state {
   padding: 10px 0;
-  color: #8fa9c6;
+  color: var(--color-text-2);
   font-size: 13px;
 }
 
 .state.error {
-  color: #ff8a80;
+  color: var(--color-danger);
 }
 
 .state.notice {
-  color: #7ee0a3;
+  color: var(--color-success);
 }
 
 .result {
   margin-top: 18px;
   padding: 18px;
-  border-radius: 14px;
-  background: rgba(15, 33, 58, 0.75);
-  border: 1px solid rgba(120, 170, 255, 0.15);
+  border-radius: 8px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
 }
 
 .summary {
@@ -656,20 +859,21 @@ onBeforeUnmount(() => {
   gap: 16px;
   margin-bottom: 14px;
   font-size: 16px;
+  color: var(--color-text);
 }
 
 .mode-tag {
   padding: 2px 10px;
-  border-radius: 999px;
+  border-radius: 4px;
   font-size: 12px;
-  color: #4fc3f7;
-  background: rgba(79, 195, 247, 0.12);
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
 }
 
 .steps {
   margin: 0;
   padding-left: 20px;
-  color: #9fb6d1;
+  color: var(--color-text-2);
   font-size: 13px;
   line-height: 1.8;
 }
@@ -678,12 +882,12 @@ onBeforeUnmount(() => {
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  padding: 4px 0;
-  border-bottom: 1px dashed rgba(120, 170, 255, 0.12);
+  padding: 6px 0;
+  border-bottom: 1px dashed var(--color-border);
 }
 
 .step-meta {
-  color: #6f88a6;
+  color: var(--color-text-3);
   white-space: nowrap;
 }
 

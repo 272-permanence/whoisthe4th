@@ -1,0 +1,32 @@
+.page {
+  padding: 24rpx;
+}
+
+.form-card {
+  background-color: #ffffff;
+  border-radius: 18rpx;
+  padding: 12rpx 28rpx;
+}
+
+.input {
+  height: 92rpx;
+  font-size: 30rpx;
+  color: #333333;
+}
+
+.placeholder {
+  color: #bbbbbb;
+}
+
+.save-btn {
+  margin-top: 48rpx;
+  background-color: #4c3f9f;
+  color: #ffffff;
+  font-size: 32rpx;
+  line-height: 88rpx;
+  border-radius: 12rpx;
+}
+
+.save-btn::after {
+  border: none;
+}

@@ -1,0 +1,14 @@
+<view class="page">
+  <view class="form-card">
+    <input class="input"
+           placeholder="请输入待办事项"
+           placeholder-class="placeholder"
+           value="{{content}}"
+           maxlength="50"
+           focus="{{true}}"
+           confirm-type="done"
+           bindinput="onInput"
+           bindconfirm="onSave" />
+  </view>
+  <button class="save-btn" bindtap="onSave">保存</button>
+</view>

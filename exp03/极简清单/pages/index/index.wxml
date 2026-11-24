@@ -1,0 +1,43 @@
+<view class="page">
+  <!-- 待办区域 -->
+  <view class="card">
+    <view class="item"
+          wx:for="{{todoList}}"
+          wx:key="id"
+          data-index="{{index}}"
+          data-type="todo"
+          bindlongpress="onLongPress">
+      <view class="checkbox"
+            data-index="{{index}}"
+            data-type="todo"
+            catchtap="onToggle"></view>
+      <text class="content">{{item.content}}</text>
+    </view>
+    <view class="empty" wx:if="{{todoList.length === 0}}">暂无待办事项，点击右下角按钮添加</view>
+  </view>
+
+  <!-- 已完成区域 -->
+  <view class="card" wx:if="{{doneList.length > 0}}">
+    <view class="done-header">
+      <text class="done-title">已完成</text>
+      <text class="done-count">{{doneList.length}}</text>
+    </view>
+    <view class="item"
+          wx:for="{{doneList}}"
+          wx:key="id"
+          data-index="{{index}}"
+          data-type="done"
+          bindlongpress="onLongPress">
+      <view class="checkbox checked"
+            data-index="{{index}}"
+            data-type="done"
+            catchtap="onToggle"></view>
+      <text class="content done">{{item.content}}</text>
+    </view>
+  </view>
+
+  <!-- 浮动新增按钮 -->
+  <view class="add-btn" bindtap="onAdd">
+    <view class="add-icon"></view>
+  </view>
+</view>

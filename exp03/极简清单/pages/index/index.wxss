@@ -1,0 +1,127 @@
+.page {
+  padding: 24rpx 24rpx 200rpx;
+}
+
+.card {
+  background-color: #ffffff;
+  border-radius: 18rpx;
+  padding: 0 28rpx;
+  margin-bottom: 20rpx;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  min-height: 96rpx;
+  padding: 22rpx 0;
+  border-bottom: 1rpx solid #f1f1f1;
+}
+
+.item:last-child {
+  border-bottom: none;
+}
+
+.checkbox {
+  position: relative;
+  flex-shrink: 0;
+  width: 38rpx;
+  height: 38rpx;
+  margin-right: 26rpx;
+  border: 2rpx solid #c0c0c0;
+  border-radius: 8rpx;
+  box-sizing: border-box;
+}
+
+.checkbox.checked {
+  background-color: #4c3f9f;
+  border-color: #4c3f9f;
+}
+
+.checkbox.checked::after {
+  content: "";
+  position: absolute;
+  left: 11rpx;
+  top: 5rpx;
+  width: 9rpx;
+  height: 18rpx;
+  border-right: 4rpx solid #ffffff;
+  border-bottom: 4rpx solid #ffffff;
+  transform: rotate(45deg);
+}
+
+.content {
+  flex: 1;
+  font-size: 30rpx;
+  color: #333333;
+  word-break: break-all;
+}
+
+.content.done {
+  color: #999999;
+}
+
+.empty {
+  padding: 40rpx 0;
+  font-size: 26rpx;
+  color: #bbbbbb;
+  text-align: center;
+}
+
+.done-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 26rpx 0;
+  border-bottom: 1rpx solid #f1f1f1;
+}
+
+.done-title {
+  font-size: 28rpx;
+  color: #555555;
+}
+
+.done-count {
+  font-size: 26rpx;
+  color: #999999;
+}
+
+.add-btn {
+  position: fixed;
+  right: 40rpx;
+  bottom: calc(60rpx + env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 104rpx;
+  height: 104rpx;
+  border-radius: 50%;
+  background-color: #4c3f9f;
+  box-shadow: 0 8rpx 20rpx rgba(76, 63, 159, 0.35);
+}
+
+.add-icon {
+  position: relative;
+  width: 40rpx;
+  height: 40rpx;
+}
+
+.add-icon::before,
+.add-icon::after {
+  content: "";
+  position: absolute;
+  background-color: #ffffff;
+}
+
+.add-icon::before {
+  left: 0;
+  top: 18rpx;
+  width: 40rpx;
+  height: 4rpx;
+}
+
+.add-icon::after {
+  left: 18rpx;
+  top: 0;
+  width: 4rpx;
+  height: 40rpx;
+}

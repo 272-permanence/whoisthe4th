@@ -1,0 +1,15 @@
+{
+  "pages": [
+    "pages/index/index",
+    "pages/add/add"
+  ],
+  "window": {
+    "backgroundTextStyle": "light",
+    "backgroundColor": "#F2F2F2",
+    "navigationBarBackgroundColor": "#4C3F9F",
+    "navigationBarTitleText": "极简清单",
+    "navigationBarTextStyle": "white"
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json"
+}
