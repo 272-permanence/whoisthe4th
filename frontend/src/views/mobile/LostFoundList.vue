@@ -6,7 +6,7 @@
  * @author 第八组（成员D）
  * @date 2026-10-27（2026-12-01 双端视觉改版）
  */
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { showToast, showConfirmDialog } from 'vant';
 import { getLostFoundList, updateLostFoundStatus, deleteLostFound, type LostFoundItem } from '../../api';
@@ -21,6 +21,9 @@ const filters = ref({
   status: '',
   keyword: '',
 });
+
+/** 当前展开的下拉筛选（'' = 全部收起） */
+const openMenu = ref<'' | 'category' | 'status'>('');
 
 const typeTabs = [
   { label: '全部', value: '' as const },
@@ -43,6 +46,25 @@ const statusOptions = [
   { text: '已解决', value: 'resolved' },
 ];
 
+const categoryLabel = computed(() => categoryOptions.find((o) => o.value === filters.value.category)?.text ?? '');
+const statusLabel = computed(() => statusOptions.find((o) => o.value === filters.value.status)?.text ?? '');
+
+function toggleMenu(kind: 'category' | 'status') {
+  openMenu.value = openMenu.value === kind ? '' : kind;
+}
+
+function selectFilter(kind: 'category' | 'status', value: string) {
+  filters.value[kind] = value;
+  openMenu.value = '';
+  loadList(true);
+}
+
+function closeMenusOnOutside(e: MouseEvent) {
+  const target = e.target as HTMLElement;
+  if (!target.closest('.filter-select')) openMenu.value = '';
+  if (!target.closest('.filter-search')) showSearch.value = false;
+}
+
 // 列表数据
 const list = ref<LostFoundItem[]>([]);
 const page = ref(1);
@@ -52,6 +74,12 @@ const loading = ref(false);
 const finished = ref(false);
 const showSearch = ref(false);
 const searchKeyword = ref('');
+const searchInputRef = ref<HTMLInputElement | null>(null);
+
+/** 打开搜索面板时自动聚焦输入框 */
+watch(showSearch, (open) => {
+  if (open) nextTick(() => searchInputRef.value?.focus());
+});
 // 上拉刷新状态（van-pull-refresh 双向绑定）
 const refreshing = ref(false);
 
@@ -164,6 +192,11 @@ function formatTime(t?: string) {
 
 onMounted(() => {
   loadList(true);
+  document.addEventListener('click', closeMenusOnOutside);
+});
+
+onBeforeUnmount(() => {
+  document.removeEventListener('click', closeMenusOnOutside);
 });
 </script>
 
@@ -195,28 +228,94 @@ onMounted(() => {
 
     <!-- 筛选栏 -->
     <div class="filter-bar">
-      <van-dropdown-menu class="filter-menu">
-        <van-dropdown-item v-model="filters.category" :options="categoryOptions" title="分类" @change="loadList(true)" />
-        <van-dropdown-item v-model="filters.status" :options="statusOptions" title="状态" @change="loadList(true)" />
-      </van-dropdown-menu>
-      <button class="search-btn" type="button" @click="showSearch = true">
-        <van-icon name="search" /> 搜索
-      </button>
-    </div>
-
-    <!-- 搜索面板 -->
-    <van-popup v-model:show="showSearch" position="top" :style="{ height: '100%' }">
-      <div class="search-panel">
-        <van-search
-          v-model="searchKeyword"
-          shape="round"
-          placeholder="搜索标题/描述/地点"
-          autofocus
-          @search="doSearch"
-        />
-        <button class="search-confirm" type="button" @click="doSearch">搜索</button>
+      <div class="filter-select">
+        <button
+          type="button"
+          class="filter-select__btn"
+          :class="{
+            'filter-select__btn--open': openMenu === 'category',
+            'filter-select__btn--active': filters.category !== '',
+          }"
+          :aria-expanded="openMenu === 'category'"
+          @click="toggleMenu('category')"
+        >
+          <span class="filter-select__label">{{ filters.category ? categoryLabel : '分类' }}</span>
+          <van-icon
+            name="arrow-down"
+            class="filter-select__arrow"
+            :class="{ 'filter-select__arrow--up': openMenu === 'category' }"
+          />
+        </button>
+        <div v-if="openMenu === 'category'" class="filter-select__panel">
+          <button
+            v-for="o in categoryOptions"
+            :key="o.value"
+            type="button"
+            class="filter-select__option"
+            :class="{ 'filter-select__option--active': filters.category === o.value }"
+            @click="selectFilter('category', o.value)"
+          >
+            {{ o.text }}
+            <van-icon v-if="filters.category === o.value" name="success" />
+          </button>
+        </div>
       </div>
-    </van-popup>
+
+      <div class="filter-select">
+        <button
+          type="button"
+          class="filter-select__btn"
+          :class="{
+            'filter-select__btn--open': openMenu === 'status',
+            'filter-select__btn--active': filters.status !== '',
+          }"
+          :aria-expanded="openMenu === 'status'"
+          @click="toggleMenu('status')"
+        >
+          <span class="filter-select__label">{{ filters.status ? statusLabel : '状态' }}</span>
+          <van-icon
+            name="arrow-down"
+            class="filter-select__arrow"
+            :class="{ 'filter-select__arrow--up': openMenu === 'status' }"
+          />
+        </button>
+        <div v-if="openMenu === 'status'" class="filter-select__panel">
+          <button
+            v-for="o in statusOptions"
+            :key="o.value"
+            type="button"
+            class="filter-select__option"
+            :class="{ 'filter-select__option--active': filters.status === o.value }"
+            @click="selectFilter('status', o.value)"
+          >
+            {{ o.text }}
+            <van-icon v-if="filters.status === o.value" name="success" />
+          </button>
+        </div>
+      </div>
+
+      <div class="filter-search">
+        <button
+          class="search-btn"
+          :class="{ 'search-btn--open': showSearch }"
+          type="button"
+          @click="showSearch = !showSearch"
+        >
+          <van-icon name="search" /> 搜索
+        </button>
+        <div v-if="showSearch" class="search-pop">
+          <input
+            ref="searchInputRef"
+            v-model="searchKeyword"
+            class="search-pop__input"
+            type="text"
+            placeholder="搜索标题/描述/地点"
+            @keyup.enter="doSearch"
+          />
+          <button class="search-pop__btn" type="button" @click="doSearch">搜索</button>
+        </div>
+      </div>
+    </div>
 
     <!-- 列表 -->
     <van-pull-refresh v-model="refreshing" @refresh="loadList(true)">
@@ -387,16 +486,91 @@ onMounted(() => {
   gap: 10px;
   margin-bottom: 14px;
 }
-.filter-menu {
+
+/* 自定义下拉（替代 van-dropdown-menu：其展开面板是视口级定位，桌面端会铺满全宽） */
+.filter-select {
+  position: relative;
   flex: 1;
+  min-width: 0;
+}
+.filter-select__btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
-  overflow: hidden;
   background: var(--color-surface);
+  color: var(--color-text-2);
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 0.15s;
 }
-.filter-menu :deep(.van-dropdown-menu__bar) {
-  box-shadow: none;
+.filter-select__btn:hover {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+.filter-select__btn--open,
+.filter-select__btn--active {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+.filter-select__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.filter-select__arrow {
+  flex-shrink: 0;
+  font-size: 12px;
+  transition: transform 0.2s;
+}
+.filter-select__arrow--up {
+  transform: rotate(180deg);
+}
+
+.filter-select__panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 40;
+  padding: 6px;
   background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 8px 24px rgba(48, 58, 53, 0.12);
+}
+.filter-select__option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 9px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text-2);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+.filter-select__option:hover {
+  background: var(--color-bg);
+  color: var(--color-text);
+}
+.filter-select__option--active {
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
+.filter-search {
+  position: relative;
+  flex-shrink: 0;
 }
 .search-btn {
   flex-shrink: 0;
@@ -412,32 +586,57 @@ onMounted(() => {
   font-size: 13px;
   cursor: pointer;
 }
-.search-btn:hover {
+.search-btn:hover,
+.search-btn--open {
   border-color: var(--color-primary);
   color: var(--color-primary);
 }
 
-.search-panel {
-  padding: 12px 16px;
-  background: var(--color-bg);
+/* 搜索面板：锚定在按钮下方的小卡片，替代整屏 popup（避免点击后页面"跳一下"） */
+.search-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 40;
   display: flex;
-  gap: 10px;
   align-items: center;
+  gap: 8px;
+  width: min(320px, calc(100vw - 24px));
+  padding: 10px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 8px 24px rgba(48, 58, 53, 0.12);
 }
-.search-panel :deep(.van-search) {
+.search-pop__input {
   flex: 1;
-  padding: 0;
+  min-width: 0;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-size: 13px;
+  outline: none;
+  transition: border-color 0.15s;
 }
-.search-confirm {
+.search-pop__input:focus {
+  border-color: var(--color-primary);
+}
+.search-pop__btn {
   flex-shrink: 0;
   height: 34px;
-  padding: 0 18px;
+  padding: 0 16px;
   border: none;
   border-radius: var(--radius-full);
   background: var(--color-primary);
   color: #fff;
   font-size: 13px;
   cursor: pointer;
+}
+.search-pop__btn:hover {
+  background: var(--color-primary-hover);
 }
 
 /* 列表 */
@@ -584,8 +783,9 @@ onMounted(() => {
   .filter-bar {
     margin-bottom: 18px;
   }
-  .filter-menu {
-    flex: 0 0 280px;
+  /* 桌面端两个下拉合计约 280px，与原先筛选条宽度保持一致 */
+  .filter-select {
+    flex: 0 0 135px;
   }
 
   .list-grid {

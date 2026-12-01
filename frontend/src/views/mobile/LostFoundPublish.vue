@@ -6,7 +6,7 @@
  * @author 第八组（成员D）
  * @date 2026-10-27
  */
-import { reactive, ref } from 'vue';
+import { reactive, ref, onMounted, onBeforeUnmount } from 'vue';
 import { useRouter } from 'vue-router';
 import { showToast, showLoadingToast, closeToast } from 'vant';
 import { createLostFound, type LostFoundCreateInput } from '../../api';
@@ -32,13 +32,25 @@ const categoryPickerColumns = [
   { text: '其他', value: 'other' },
 ];
 
-const showCategoryPicker = ref(false);
+/** 分类下拉展开状态（替代整屏 van-picker 弹层） */
+const showCategoryMenu = ref(false);
 const submitting = ref(false);
 
-function onConfirmCategory({ selectedOptions }: { selectedOptions: Array<{ text: string; value: string }> }) {
-  form.category = selectedOptions[0].value;
-  showCategoryPicker.value = false;
+function toggleCategoryMenu() {
+  showCategoryMenu.value = !showCategoryMenu.value;
 }
+
+function pickCategory(value: string) {
+  form.category = value;
+  showCategoryMenu.value = false;
+}
+
+function closeCategoryOnOutside(e: MouseEvent) {
+  if (!(e.target as HTMLElement).closest('.category-field')) showCategoryMenu.value = false;
+}
+
+onMounted(() => document.addEventListener('click', closeCategoryOnOutside));
+onBeforeUnmount(() => document.removeEventListener('click', closeCategoryOnOutside));
 
 const categoryLabel = () =>
   categoryPickerColumns.find((c) => c.value === form.category)?.text || '其他';
@@ -111,14 +123,29 @@ async function onSubmit() {
           </template>
         </van-field>
 
-        <van-field
-          label="分类"
-          :value="categoryLabel()"
-          readonly
-          required
-          is-link
-          @click="showCategoryPicker = true"
-        />
+        <div class="category-field">
+          <van-field
+            label="分类"
+            :model-value="categoryLabel()"
+            readonly
+            required
+            is-link
+            @click="toggleCategoryMenu"
+          />
+          <div v-if="showCategoryMenu" class="category-panel">
+            <button
+              v-for="c in categoryPickerColumns"
+              :key="c.value"
+              type="button"
+              class="category-option"
+              :class="{ 'category-option--active': form.category === c.value }"
+              @click="pickCategory(c.value)"
+            >
+              {{ c.text }}
+              <van-icon v-if="form.category === c.value" name="success" />
+            </button>
+          </div>
+        </div>
 
         <van-field
           v-model="form.title"
@@ -183,15 +210,6 @@ async function onSubmit() {
       </div>
       </van-form>
     </div>
-
-    <!-- 分类 picker -->
-    <van-popup v-model:show="showCategoryPicker" position="bottom">
-      <van-picker
-        :columns="categoryPickerColumns"
-        @confirm="onConfirmCategory"
-        @cancel="showCategoryPicker = false"
-      />
-    </van-popup>
   </div>
 </template>
 
@@ -259,6 +277,46 @@ async function onSubmit() {
   border-radius: var(--radius-sm);
   cursor: pointer;
   background: var(--color-bg);
+}
+
+/* 分类下拉：锚定在字段下方的小面板，替代整屏底部 picker 弹层 */
+.category-field {
+  position: relative;
+}
+.category-panel {
+  position: absolute;
+  top: calc(100% - 4px);
+  right: 16px;
+  z-index: 30;
+  width: 200px;
+  padding: 6px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 8px 24px rgba(48, 58, 53, 0.14);
+}
+.category-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 9px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text-2);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+.category-option:hover {
+  background: var(--color-bg);
+  color: var(--color-text);
+}
+.category-option--active {
+  color: var(--color-primary);
+  font-weight: 600;
 }
 .image-upload .add-icon {
   font-size: 28px;
