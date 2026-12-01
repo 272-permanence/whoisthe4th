@@ -25,6 +25,8 @@ import {
   findProductById,
   countProducts,
   toggleProductReaction,
+  listFavoriteProducts,
+  getProductReactionState,
 } from '../services/authDb.js';
 
 const log = createLogger('home');
@@ -154,7 +156,13 @@ router.get('/products', (req: Request, res: Response) => {
   res.json({ code: 0, message: 'ok', data: listProducts(category) });
 });
 
-// ======================== GET /products/:id 商品详情（公开） ========================
+// ======================== GET /products/favorites 我的收藏（注意必须放在 /products/:id 之前，否则被 :id 吞掉） ========================
+router.get('/products/favorites', (req: Request, res: Response) => {
+  const userId = typeof req.query.userId === 'string' && req.query.userId ? req.query.userId : 'anonymous';
+  res.json({ code: 0, message: 'ok', data: listFavoriteProducts(userId) });
+});
+
+// ======================== GET /products/:id 商品详情（公开，带 userId 时回显点赞/收藏状态） ========================
 router.get('/products/:id', (req: Request, res: Response) => {
   const id = Number(req.params.id);
   if (!Number.isFinite(id) || id <= 0) {
@@ -166,7 +174,9 @@ router.get('/products/:id', (req: Request, res: Response) => {
     res.status(404).json({ code: 40400, message: '商品不存在' });
     return;
   }
-  res.json({ code: 0, message: 'ok', data: product });
+  const userId = typeof req.query.userId === 'string' && req.query.userId ? req.query.userId : '';
+  const state = userId ? getProductReactionState(id, userId) : { liked: false, favorited: false };
+  res.json({ code: 0, message: 'ok', data: { ...product, ...state } });
 });
 
 // ======================== POST /products/:id/like 点赞（SQLite 持久化 + 去重） ========================

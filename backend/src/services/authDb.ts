@@ -408,3 +408,29 @@ export function toggleProductReaction(
     | undefined;
   return { active: !existing, count: row?.c ?? 0 };
 }
+
+/** 某用户收藏的上架商品（按收藏先后倒序，供「我的收藏」页） */
+export function listFavoriteProducts(userId: string): Product[] {
+  return getAuthDb()
+    .prepare(
+      `SELECT p.* FROM product p
+       JOIN product_like pl ON pl.product_id = p.id
+       WHERE pl.user_id = ? AND pl.action = 'favorite' AND p.status = 1
+       ORDER BY pl.id DESC`
+    )
+    .all(userId) as Product[];
+}
+
+/** 某用户对某商品的点赞/收藏状态（详情页回显用） */
+export function getProductReactionState(
+  productId: number,
+  userId: string
+): { liked: boolean; favorited: boolean } {
+  const rows = getAuthDb()
+    .prepare('SELECT action FROM product_like WHERE product_id = ? AND user_id = ?')
+    .all(productId, userId) as Array<{ action: string }>;
+  return {
+    liked: rows.some((r) => r.action === 'like'),
+    favorited: rows.some((r) => r.action === 'favorite')
+  };
+}

@@ -33,7 +33,9 @@ async function load() {
   showLoadingToast({ message: '加载中...', forbidClick: true, duration: 0 });
   try {
     const id = Number(route.params.id);
-    product.value = await fetchHomeProductDetail(id);
+    product.value = await fetchHomeProductDetail(id, uid());
+    liked.value = !!product.value.liked;
+    favorited.value = !!product.value.favorited;
   } catch (err) {
     showToast((err as Error).message || '商品加载失败');
   } finally {
@@ -67,6 +69,37 @@ async function onFavorite() {
     showToast((err as Error).message || '操作失败');
   } finally {
     favPending.value = false;
+  }
+}
+
+function goCheckout() {
+  if (!product.value) return;
+  router.push(`/checkout/${product.value.id}`);
+}
+
+/** 分享：优先系统分享面板，不支持时复制商品链接 */
+async function onShare() {
+  if (!product.value) return;
+  const url = `${window.location.origin}/shop/${product.value.id}`;
+  const shareData = {
+    title: product.value.name,
+    text: `${product.value.name} · ¥${Number(product.value.price).toFixed(2)} | 景区文创商城`,
+    url,
+  };
+  if (navigator.share) {
+    try {
+      await navigator.share(shareData);
+      return;
+    } catch (err) {
+      // 用户取消系统分享面板不算失败
+      if ((err as DOMException)?.name === 'AbortError') return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    showToast('链接已复制，快分享给朋友吧');
+  } catch {
+    showToast(`复制失败，请手动复制：${url}`);
   }
 }
 
@@ -132,14 +165,19 @@ onMounted(load);
         <small>收藏</small>
       </button>
 
-      <button class="footer-btn" type="button">
+      <button class="footer-btn" type="button" @click="onShare">
         <van-icon name="share-o" />
         <small>分享</small>
       </button>
 
       <div class="footer-buy">
-        <van-button type="primary" block :disabled="!product.stock || product.stock <= 0">
-          立即购买
+        <van-button
+          type="primary"
+          block
+          :disabled="!product.stock || product.stock <= 0"
+          @click="goCheckout"
+        >
+          {{ product.stock && product.stock > 0 ? '立即购买' : '已售罄' }}
         </van-button>
       </div>
     </footer>

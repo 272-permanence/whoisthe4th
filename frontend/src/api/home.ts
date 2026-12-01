@@ -25,6 +25,9 @@ export interface HomeProduct {
   favorite_count?: number;
   sales?: number;
   stock?: number;
+  /** 详情接口带 userId 时回显 */
+  liked?: boolean;
+  favorited?: boolean;
 }
 
 export interface HomeResponse {
@@ -87,9 +90,17 @@ export function takePrefetchedHomeProducts(): Promise<HomeProduct[]> {
   return p ?? fetchHomeProducts();
 }
 
-/** 商品详情 */
-export function fetchHomeProductDetail(id: number): Promise<HomeProduct> {
-  return apiFetch<HomeProduct>(`${PREFIX}/products/${id}`, { apiPrefix: '' });
+/** 商品详情（带 userId 时回显点赞/收藏状态） */
+export function fetchHomeProductDetail(id: number, userId?: string | number): Promise<HomeProduct> {
+  const qs = userId !== undefined ? `?userId=${encodeURIComponent(String(userId))}` : '';
+  return apiFetch<HomeProduct>(`${PREFIX}/products/${id}${qs}`, { apiPrefix: '' });
+}
+
+/** 我的收藏（按用户，返回收藏的上架商品） */
+export function fetchFavoriteProducts(userId: string | number = 'anonymous'): Promise<HomeProduct[]> {
+  return apiFetch<HomeProduct[]>(`${PREFIX}/products/favorites?userId=${encodeURIComponent(String(userId))}`, {
+    apiPrefix: '',
+  });
 }
 
 /** 商品点赞（toggle，持久化） */
