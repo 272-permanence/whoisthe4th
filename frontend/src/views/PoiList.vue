@@ -195,12 +195,10 @@ onMounted(() => {
 
 <style scoped>
 .poi-page {
-  min-height: 100vh;
   max-width: 1080px;
   margin: 0 auto;
-  padding: 32px 20px 60px;
+  padding: 20px 14px 48px;
   color: var(--color-text);
-  background: var(--color-bg);
   font-family: var(--font-sans);
 }
 
@@ -214,7 +212,9 @@ onMounted(() => {
 
 .page-header h1 {
   margin: 0 0 6px;
+  font-family: var(--font-serif);
   font-size: 24px;
+  font-weight: 600;
   color: var(--color-text);
 }
 
@@ -506,13 +506,23 @@ onMounted(() => {
 
 @media (max-width: 640px) {
   .poi-page {
-    padding: 20px 14px 48px;
+    padding: 16px 12px 48px;
   }
   .page-header h1 {
     font-size: 22px;
   }
   .poi-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (min-width: 960px) {
+  .poi-page {
+    max-width: none;
+    padding: 0 0 32px;
+  }
+  .page-header .ghost-btn {
+    display: none;
   }
 }
 </style>

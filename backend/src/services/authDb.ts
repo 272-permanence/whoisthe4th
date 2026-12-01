@@ -166,43 +166,27 @@ function seedDefaultAdmin(database: Database.Database): void {
   }
 }
 
-/** 首次启动时写入一批示例商品（文创/纪念/食品/票券 各若干） */
+/** 首次启动时写入一批示例商品（首页「特色商品」/ 商城 /shop / 后台商品管理共用这批数据） */
 function seedDefaultProducts(database: Database.Database): void {
   const count = database.prepare('SELECT COUNT(*) AS c FROM product').get() as { c: number };
   if (count.c > 0) return;
 
+  // 图片为前端本地静态资源（frontend/public/images/products/），不走外链图床
   const rows = [
-    // 文创
-    ['景区地图冰箱贴', '磁吸冰箱贴，软胶材质，直径 6cm', 18.00, 200, '文创', null],
-    ['古风折扇', '绢布竹骨，景区限定图案', 88.00, 50, '文创', null],
-    ['手绘明信片套装', '10 张装，景区十景手绘版', 35.00, 300, '文创', null],
-    ['景区集章册', '打卡集章专用，A5 开本', 28.00, 150, '文创', null],
-    ['帆布 tote 包', '水洗棉帆布，景区 logo 印花', 65.00, 80, '文创', null],
-
-    // 纪念
-    ['铜质纪念币', '景区主题，配礼盒', 128.00, 30, '纪念', null],
-    ['珐琅钥匙扣', '金属珐琅款，可做伴手礼', 25.00, 500, '纪念', null],
-    ['徽章套装', '一套 5 枚，景区标志性图案', 48.00, 120, '纪念', null],
-    ['银饰吊坠', '925 银，景区塔影造型', 168.00, 0, '纪念', null],
-
-    // 食品
-    ['桂花糕礼盒', '传统手工糕点，景区特产', 58.00, 400, '食品', null],
-    ['高山云雾茶', '景区自产，250g 礼盒装', 188.00, 60, '食品', null],
-    ['水果蜜饯组合', '景区特色，3 瓶装', 42.00, 250, '食品', null],
-    ['农家葛根粉', '500g 袋装', 32.00, 180, '食品', null],
-
-    // 票券
-    ['景区通票（成人）', '含全部景点门票，当日有效', 120.00, 9999, '票券', null],
-    ['景区通票（学生）', '凭学生证入园，半价', 60.00, 9999, '票券', null],
-    ['观光车单程票', '景区内观光车单程', 10.00, 9999, '票券', null],
-    ['索道往返票', '上山索道往返，含保险', 80.00, 9999, '票券', null],
+    ['西湖龙井茶叶礼盒', '特级明前龙井 100g 礼盒装，适合伴手礼', 388.00, 200, '特产', '/images/products/longjing-tea.png', 42, 18, 76],
+    ['王星记扇子', '杭州老字号王星记真丝手绘折扇', 128.00, 500, '纪念品', '/images/products/wangxingji-fan.png', 23, 11, 132],
+    ['西湖绸伞', '杭州特色丝绸伞，西湖十景图案', 218.00, 150, '纪念品', '/images/products/silk-umbrella.png', 31, 15, 58],
+    ['张小泉剪刀套装', '百年老字号张小泉家用剪刀四件套', 99.00, 800, '日用品', '/images/products/scissors-set.png', 17, 6, 201],
+    ['龙井茶糕', '龙井绿茶风味传统糕点，伴手礼首选', 58.00, 300, '食品', '/images/products/tea-cake.png', 28, 9, 155],
+    ['西湖十景明信片', '手绘版西湖十景明信片套装 10张', 38.00, 1000, '文创', '/images/products/postcards.png', 15, 4, 312],
   ] as const;
 
   const stmt = database.prepare(
-    `INSERT INTO product (name, description, price, stock, category, image_url) VALUES (?, ?, ?, ?, ?, ?)`
+    `INSERT INTO product (name, description, price, stock, category, image_url, like_count, favorite_count, sales)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
   );
   const insertMany = database.transaction(
-    (items: readonly (readonly [string, string, number, number, string, string | null])[]) => {
+    (items: readonly (readonly [string, string, number, number, string, string, number, number, number])[]) => {
       for (const row of items) stmt.run(...row);
     }
   );

@@ -198,12 +198,12 @@ onMounted(() => {
 
 <template>
   <div class="mobile-chat">
-    <!-- 顶部 Avatar 横条 -->
+    <!-- 顶部数字人：移动端为横条，桌面端变为左侧舞台 -->
     <header class="mobile-chat__header">
       <div class="mobile-chat__avatar-wrap">
         <Avatar
           mode="lip-sync"
-          size="sm"
+          size="md"
           :mouth-open="mouthOpen"
           :is-speaking="isStreaming"
         />
@@ -213,12 +213,13 @@ onMounted(() => {
         <span class="mobile-chat__status">{{ avatarStatus }}</span>
         <span v-if="provider" class="mobile-chat__engine">语音引擎：{{ provider }}</span>
       </div>
+      <p class="mobile-chat__stage-hint">按住麦克风或直接打字，问我关于西湖的一切</p>
       <button
         v-if="isStreaming"
         class="mobile-chat__stop"
         type="button"
         @click="stopSpeaking"
-      >■ 停止</button>
+      >■ 停止播报</button>
     </header>
 
     <!-- 对话气泡列表 -->
@@ -321,35 +322,36 @@ onMounted(() => {
 .mobile-chat {
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
-  background: #f7f8fa;
+  height: calc(100vh - 50px - env(safe-area-inset-bottom));
+  height: calc(100dvh - 50px - env(safe-area-inset-bottom));
+  background: var(--color-bg);
 }
 
-/* ===== 顶部 Avatar 横条 ===== */
+/* ===== 顶部数字人（移动端横条） ===== */
 .mobile-chat__header {
   display: flex;
   align-items: center;
   gap: 12px;
   padding: 12px 16px;
-  background: linear-gradient(135deg, #1989fa 0%, #0f6dd8 100%);
+  background: linear-gradient(135deg, #526F61 0%, #3F564B 100%);
   color: #fff;
   position: sticky;
   top: 0;
   z-index: 10;
-  box-shadow: 0 2px 8px rgba(25, 137, 250, 0.25);
+  box-shadow: 0 2px 10px rgba(63, 86, 75, 0.25);
 }
 
 .mobile-chat__avatar-wrap {
   flex-shrink: 0;
-  /* Avatar size="sm" 宽度 120px，这里缩到 ~56px 显示 */
-  transform: scale(0.46);
-  transform-origin: left center;
   width: 56px;
-  height: 64px;
+  height: 63px;
   border-radius: 50%;
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.12);
   border: 2px solid rgba(255, 255, 255, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .mobile-chat__meta {
@@ -376,6 +378,10 @@ onMounted(() => {
   opacity: 0.7;
 }
 
+.mobile-chat__stage-hint {
+  display: none;
+}
+
 .mobile-chat__stop {
   flex-shrink: 0;
   padding: 6px 10px;
@@ -384,6 +390,7 @@ onMounted(() => {
   background: rgba(255, 255, 255, 0.15);
   color: #fff;
   font-size: 12px;
+  cursor: pointer;
 }
 
 /* ===== 对话列表 ===== */
@@ -416,18 +423,18 @@ onMounted(() => {
 }
 
 .mobile-chat__bubble--user {
-  background: #1989fa;
+  background: var(--color-primary, #526F61);
   color: #fff;
   border-bottom-right-radius: 4px;
-  box-shadow: 0 2px 6px rgba(25, 137, 250, 0.2);
+  box-shadow: 0 2px 8px rgba(82, 111, 97, 0.22);
 }
 
 .mobile-chat__bubble--assistant {
-  background: #fff;
-  color: #333;
-  border: 1px solid #ebedf0;
+  background: var(--color-surface, #fff);
+  color: var(--color-text, #303A35);
+  border: 1px solid var(--color-border, #E8E8E2);
   border-bottom-left-radius: 4px;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.05);
+  box-shadow: none;
 }
 
 /* 好评/差评按钮组 */
@@ -440,9 +447,9 @@ onMounted(() => {
   font-size: 11px;
   padding: 2px 8px;
   border-radius: 999px;
-  border: 1px solid #ebedf0;
-  background: #fff;
-  color: #969799;
+  border: 1px solid var(--color-border, #E8E8E2);
+  background: var(--color-surface, #fff);
+  color: var(--color-text-3, #A5AAA5);
   cursor: pointer;
   transition: all 0.15s;
 }
@@ -457,14 +464,15 @@ onMounted(() => {
 .mobile-chat__empty {
   padding: 40px 20px 20px;
   text-align: center;
-  color: #969799;
+  color: var(--color-text-2, #7B827D);
 }
 
 .mobile-chat__empty-title {
   margin: 0 0 4px;
-  font-size: 16px;
+  font-family: var(--font-serif);
+  font-size: 18px;
   font-weight: 600;
-  color: #323233;
+  color: var(--color-text, #303A35);
 }
 
 .mobile-chat__empty-sub {
@@ -482,16 +490,16 @@ onMounted(() => {
 .mobile-chat__preset-chip {
   padding: 8px 14px;
   border-radius: 999px;
-  border: 1px solid #1989fa;
-  background: #fff;
-  color: #1989fa;
+  border: 1px solid var(--color-primary, #526F61);
+  background: var(--color-surface, #fff);
+  color: var(--color-primary, #526F61);
   font-size: 13px;
   cursor: pointer;
   transition: background 0.2s, color 0.2s;
 }
 
 .mobile-chat__preset-chip:active {
-  background: #1989fa;
+  background: var(--color-primary, #526F61);
   color: #fff;
 }
 
@@ -504,10 +512,10 @@ onMounted(() => {
 .mobile-chat__error {
   margin: 0 14px 6px;
   padding: 8px 12px;
-  border-radius: 8px;
-  background: rgba(237, 64, 64, 0.1);
-  border: 1px solid rgba(237, 64, 64, 0.3);
-  color: #ed4014;
+  border-radius: var(--radius-sm);
+  background: var(--color-danger-soft, #F2DFDF);
+  border: 1px solid #f3d4d0;
+  color: var(--color-danger, #C45F55);
   font-size: 12px;
   text-align: center;
 }
@@ -518,8 +526,8 @@ onMounted(() => {
   align-items: center;
   gap: 10px;
   padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
-  background: #fff;
-  border-top: 1px solid #ebedf0;
+  background: var(--color-surface, #fff);
+  border-top: 1px solid var(--color-border, #E8E8E2);
   position: sticky;
   bottom: 0;
   z-index: 10;
@@ -532,15 +540,16 @@ onMounted(() => {
   height: 52px;
   border-radius: 50%;
   border: none;
-  background: #1989fa;
+  background: var(--color-primary, #526F61);
   color: #fff;
   font-size: 22px;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 3px 10px rgba(25, 137, 250, 0.4);
+  box-shadow: 0 3px 10px rgba(82, 111, 97, 0.35);
   transition: transform 0.1s, background 0.2s;
   touch-action: none;
+  cursor: pointer;
 }
 
 .mobile-chat__mic:active {
@@ -548,13 +557,13 @@ onMounted(() => {
 }
 
 .mobile-chat__mic:disabled {
-  background: #c8c9cc;
+  background: #C8CBC7;
   box-shadow: none;
   cursor: not-allowed;
 }
 
 .mobile-chat__mic--recording {
-  background: #ed4014;
+  background: var(--color-danger, #C45F55);
   animation: mic-pulse 1.2s ease-in-out infinite;
 }
 
@@ -564,8 +573,8 @@ onMounted(() => {
 }
 
 @keyframes mic-pulse {
-  0%, 100% { box-shadow: 0 3px 10px rgba(237, 64, 20, 0.4); }
-  50%      { box-shadow: 0 3px 20px rgba(237, 64, 20, 0.7); }
+  0%, 100% { box-shadow: 0 3px 10px rgba(196, 95, 85, 0.4); }
+  50%      { box-shadow: 0 3px 20px rgba(196, 95, 85, 0.7); }
 }
 
 @keyframes blink {
@@ -581,13 +590,13 @@ onMounted(() => {
   width: 52px;
   height: 4px;
   border-radius: 2px;
-  background: rgba(237, 64, 20, 0.2);
+  background: rgba(196, 95, 85, 0.2);
   overflow: hidden;
 }
 
 .mobile-chat__level-bar {
   height: 100%;
-  background: #ed4014;
+  background: var(--color-danger, #C45F55);
   border-radius: 2px;
   transition: width 0.08s linear;
 }
@@ -605,16 +614,17 @@ onMounted(() => {
   min-width: 0;
   padding: 10px 14px;
   border-radius: 999px;
-  border: 1px solid #ebedf0;
-  background: #f7f8fa;
+  border: 1px solid var(--color-border, #E8E8E2);
+  background: var(--color-bg, #F7F6F2);
   font-size: 14px;
+  color: var(--color-text, #303A35);
   outline: none;
   transition: border-color 0.2s, background 0.2s;
 }
 
 .mobile-chat__text-input:focus {
-  border-color: #1989fa;
-  background: #fff;
+  border-color: var(--color-primary, #526F61);
+  background: var(--color-surface, #fff);
 }
 
 .mobile-chat__text-input:disabled {
@@ -626,7 +636,7 @@ onMounted(() => {
   padding: 10px 16px;
   border-radius: 999px;
   border: none;
-  background: #1989fa;
+  background: var(--color-primary, #526F61);
   color: #fff;
   font-size: 14px;
   cursor: pointer;
@@ -634,11 +644,119 @@ onMounted(() => {
 }
 
 .mobile-chat__send:active {
-  background: #0f6dd8;
+  background: var(--color-primary-hover, #425C50);
 }
 
 .mobile-chat__send:disabled {
-  background: #c8c9cc;
+  background: #C8CBC7;
   cursor: not-allowed;
+}
+
+/* ===== 桌面：左侧数字人舞台 + 右侧聊天面板 ===== */
+@media (min-width: 960px) {
+  .mobile-chat {
+    display: grid;
+    grid-template-columns: 360px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      'stage list'
+      'stage error'
+      'stage input';
+    height: calc(100vh - 64px - 84px);
+    min-height: 560px;
+    max-width: 1080px;
+    margin: 0 auto;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+  }
+
+  .mobile-chat__header {
+    grid-area: stage;
+    position: static;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 18px;
+    padding: 40px 28px;
+    text-align: center;
+    color: var(--color-text);
+    border-right: 1px solid var(--color-border);
+    background:
+      radial-gradient(circle at 50% 8%, rgba(82, 111, 97, 0.14) 0%, transparent 58%),
+      linear-gradient(180deg, #F5F8F5 0%, #E9EFEA 100%);
+    box-shadow: none;
+  }
+
+  .mobile-chat__avatar-wrap {
+    order: -1;
+    width: 250px;
+    height: 281px;
+    border-radius: var(--radius-md);
+    border: 1px solid #D6E1D9;
+    background: rgba(255, 255, 255, 0.65);
+  }
+
+  .mobile-chat__meta {
+    flex: 0;
+    align-items: center;
+    gap: 4px;
+  }
+  .mobile-chat__name {
+    font-family: var(--font-serif);
+    font-size: 20px;
+    color: var(--color-text);
+  }
+  .mobile-chat__status {
+    font-size: 13px;
+    color: var(--color-text-2);
+    opacity: 1;
+  }
+  .mobile-chat__engine {
+    font-size: 11px;
+    color: var(--color-text-3);
+    opacity: 1;
+  }
+
+  .mobile-chat__stage-hint {
+    display: block;
+    margin: 0;
+    max-width: 240px;
+    font-size: 12px;
+    line-height: 1.7;
+    color: var(--color-text-2);
+  }
+
+  .mobile-chat__stop {
+    border-color: rgba(196, 95, 85, 0.45);
+    background: rgba(196, 95, 85, 0.08);
+    color: var(--color-danger);
+  }
+
+  .mobile-chat__list {
+    grid-area: list;
+    padding: 24px 28px;
+    background: var(--color-bg);
+  }
+
+  .mobile-chat__bubble {
+    max-width: 70%;
+  }
+
+  .mobile-chat__error {
+    grid-area: error;
+    margin: 0 28px 10px;
+  }
+
+  .mobile-chat__input {
+    grid-area: input;
+    position: static;
+    padding: 14px 24px 16px;
+  }
+
+  .mobile-chat__level {
+    left: 24px;
+  }
 }
 </style>

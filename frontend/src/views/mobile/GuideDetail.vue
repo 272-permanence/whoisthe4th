@@ -1,9 +1,9 @@
 <script setup lang="ts">
 /**
  * @file 游玩攻略详情页（成员D · 扩展：加"开始导航"按钮 + 景点可点击跳导航 + 样式修正）
- * @description 路线信息 + 途经 POI 步骤链 + 每个 POI 的停留时长与简介 + 底部导航按钮
+ * @description 路线信息 + 途经 POI 步骤链 + 每个 POI 的停留时长与简介 + 导航按钮
  * @author 第八组（成员D）
- * @date 2026-11-25
+ * @date 2026-11-25（2026-12-01 双端视觉改版）
  */
 import { ref, onMounted, computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -75,10 +75,12 @@ onMounted(() => { load(); trackAutoBind(); });
         <span class="guide-detail__avatar-name">小导 · 数字人</span>
         <span class="guide-detail__avatar-tip">正在查看路线：{{ detail.name }}</span>
       </div>
+      <button class="back-link" type="button" @click="router.back()">‹ 返回攻略</button>
     </div>
 
     <!-- 路线头部 -->
     <div class="route-header">
+      <p class="route-kicker">GUIDE ROUTE</p>
       <h1>{{ detail.name }}</h1>
       <div class="route-tags">
         <van-tag type="primary" size="medium">{{ themeMap[detail.theme] ?? detail.theme }}</van-tag>
@@ -121,7 +123,7 @@ onMounted(() => { load(); trackAutoBind(); });
       </div>
     </van-cell-group>
 
-    <!-- 底部"开始导航"按钮（串起路线→导航→AI） -->
+    <!-- "开始导航"按钮栏：移动端固定底部，桌面端变右侧信息卡 -->
     <div class="nav-bar">
       <van-button
         type="primary"
@@ -143,15 +145,38 @@ onMounted(() => { load(); trackAutoBind(); });
   padding-bottom: 140px;
 }
 
+.back-link {
+  margin-left: auto;
+  flex-shrink: 0;
+  padding: 6px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+  background: var(--color-surface);
+  color: var(--color-primary);
+  font-size: 12px;
+  cursor: pointer;
+}
+.back-link:hover {
+  border-color: var(--color-primary);
+}
+
 /* 西湖墨绿主题统一（替换旧蓝色） */
 .route-header {
   background: linear-gradient(135deg, #526F61 0%, #8AA094 100%);
   color: #fff;
-  padding: 24px 16px 20px;
+  padding: 24px 20px 22px;
+}
+.route-kicker {
+  margin: 0 0 8px;
+  font-size: 10px;
+  letter-spacing: 2.2px;
+  opacity: 0.65;
 }
 .route-header h1 {
   margin: 0 0 10px;
-  font-size: 20px;
+  font-family: var(--font-serif);
+  font-size: 24px;
+  font-weight: 600;
 }
 .route-tags {
   display: flex;
@@ -196,7 +221,12 @@ onMounted(() => { load(); trackAutoBind(); });
   cursor: pointer;
   transition: background 0.15s;
 }
-.step-item:active { background: rgba(82, 111, 97, 0.05); }
+.step-item:last-child {
+  border-bottom: none;
+}
+.step-item:hover {
+  background: var(--color-bg);
+}
 .step-seq {
   width: 26px;
   height: 26px;
@@ -246,7 +276,7 @@ onMounted(() => { load(); trackAutoBind(); });
   gap: 10px;
   padding: 12px 16px;
   margin: 12px 12px 4px;
-  border-radius: 14px;
+  border-radius: var(--radius-md);
   background: linear-gradient(135deg, #E9EFEA 0%, #F3F7F4 100%);
   border: 1px solid #D6E1D9;
 }
@@ -255,6 +285,7 @@ onMounted(() => { load(); trackAutoBind(); });
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
 }
 .guide-detail__avatar-name {
   font-size: 14px;
@@ -264,6 +295,7 @@ onMounted(() => { load(); trackAutoBind(); });
 .guide-detail__avatar-tip {
   font-size: 12px;
   color: #8AA094;
+  line-height: 1.4;
 }
 
 /* 底部导航按钮栏 */
@@ -284,5 +316,59 @@ onMounted(() => { load(); trackAutoBind(); });
   color: var(--color-text-3, #A5AAA5);
   text-align: center;
   margin: 6px 0 0;
+}
+
+/* ============ 桌面：双栏布局，按钮栏变右侧卡片 ============ */
+@media (min-width: 960px) {
+  .guide-detail {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    grid-template-rows: auto auto 1fr;
+    grid-template-areas:
+      'avatar avatar'
+      'header side'
+      'steps side';
+    column-gap: 24px;
+    align-items: start;
+    padding-bottom: 24px;
+  }
+
+  .guide-detail__avatar-bar {
+    grid-area: avatar;
+    margin: 0 0 16px;
+  }
+
+  .route-header {
+    grid-area: header;
+    border-radius: var(--radius-md);
+    padding: 28px 28px 26px;
+  }
+
+  .route-header h1 {
+    font-size: 30px;
+  }
+
+  .steps-group {
+    grid-area: steps;
+    margin: 16px 0 0;
+  }
+
+  .nav-bar {
+    grid-area: side;
+    position: sticky;
+    top: 88px;
+    align-self: start;
+    padding: 22px;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+  }
+  .nav-bar .van-button {
+    height: 44px;
+  }
+  .nav-hint {
+    margin-top: 10px;
+    line-height: 1.5;
+  }
 }
 </style>

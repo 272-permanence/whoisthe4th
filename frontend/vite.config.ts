@@ -21,11 +21,24 @@ export default defineConfig({
   server: {
     host: '0.0.0.0',
     port: 5173,
-    // SPA history fallback — 直接访问 /products/1 等深链接不 404
-    historyApiFallback: true,
+    // 【性能优化】启动后预热首屏关键模块的转换缓存，降低请求瀑布中每一跳的延迟
+    warmup: {
+      clientFiles: [
+        './src/main.ts',
+        './src/bootstrap.ts',
+        './src/router/index.ts',
+        './src/layouts/MobileLayout.vue',
+        './src/views/mobile/HomePage.vue',
+      ],
+    },
     proxy: {
       '/api': {
-        target: 'http://localhost:8000',
+        target: 'http://localhost:8020',
+        changeOrigin: true,
+      },
+      // 后端 CMS 上传的静态资源（图片、banner）
+      '/uploads': {
+        target: 'http://localhost:8020',
         changeOrigin: true,
       },
     },

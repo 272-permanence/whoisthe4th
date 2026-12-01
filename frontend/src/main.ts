@@ -3,6 +3,8 @@
  * @author 第八组
  * @date 2026-10-27
  */
+// 【性能优化】首个 import：框架代码加载期间就并行拉取首页数据（详见 bootstrap.ts）
+import './bootstrap'
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 // 【性能优化】不再全量引入 vant/lib/index.css（约 197KB）
@@ -12,6 +14,7 @@ import 'vant/es/toast/style'
 import 'vant/es/dialog/style'
 import './style.css'
 import './styles/tokens.css'
+import './styles/vant-theme.css'
 import App from './App.vue'
 import router from './router'
 import { trackError } from './utils/track'
