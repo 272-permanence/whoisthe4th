@@ -92,6 +92,38 @@ const routes = [
       { path: 'products', redirect: '/shop' },
       { path: 'products/:id', redirect: (to: any) => `/shop/${to.params.id}` },
 
+      // 商品支付（成员D · mock 支付链路：确认订单 → 模拟收银台 → 支付结果 → 我的订单）
+      {
+        path: 'checkout/:productId',
+        name: 'checkout',
+        component: () => import('../views/mobile/CheckoutPage.vue'),
+        meta: { title: '确认订单' },
+      },
+      {
+        path: 'pay/:orderNo',
+        name: 'cashier',
+        component: () => import('../views/mobile/MockCashier.vue'),
+        meta: { title: '收银台' },
+      },
+      {
+        path: 'pay-result/:orderNo',
+        name: 'pay-result',
+        component: () => import('../views/mobile/PayResult.vue'),
+        meta: { title: '支付结果' },
+      },
+      {
+        path: 'orders',
+        name: 'order-list',
+        component: () => import('../views/mobile/OrderList.vue'),
+        meta: { title: '我的订单' },
+      },
+      {
+        path: 'favorites',
+        name: 'favorites',
+        component: () => import('../views/mobile/FavoritesPage.vue'),
+        meta: { title: '我的收藏' },
+      },
+
       // 导航相关（成员B）
       {
         path: 'pois',
