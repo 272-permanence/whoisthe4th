@@ -33,10 +33,6 @@ function goDetail(id: number) {
   router.push(`/shop/${id}`);
 }
 
-function goDetail(id: number) {
-  router.push(`/products/${id}`);
-}
-
 onMounted(load);
 </script>
 

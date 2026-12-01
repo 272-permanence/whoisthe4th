@@ -752,15 +752,16 @@ router.get('/recommend/related-pois', async (req: Request, res: Response) => {
        FROM operation_log o
        LEFT JOIN poi p ON p.id = CAST(SUBSTRING_INDEX(SUBSTRING_INDEX(o.api_path, '/poi/', -1), '?', 1) AS UNSIGNED)
        WHERE o.api_path LIKE '%/poi/%'
+         AND o.api_path REGEXP '/poi/[0-9]' -- 排除 /poi/list 这类非数字路径，否则 CAST 成 0 会造出幽灵景点
          AND o.http_method = 'GET'
          AND o.trace_id IN (
-           SELECT DISTINCT trace_id FROM operation_log // 内层查询：筛选出访问该 poi 的 traceId
+           SELECT DISTINCT trace_id FROM operation_log -- 内层查询：筛选出访问该 poi 的 traceId
            WHERE api_path LIKE '%/poi/%'
              AND http_method = 'GET'
              AND CAST(SUBSTRING_INDEX(SUBSTRING_INDEX(api_path, '/poi/', -1), '?', 1) AS UNSIGNED) = ?
          )
        GROUP BY poi_id, p.name
-       HAVING poi_id <> ? // 排除当前 poi 自身
+       HAVING poi_id <> ? -- 排除当前 poi 自身
        ORDER BY co_visit_count DESC
        LIMIT ?`,
       [poiId, poiId, limit]

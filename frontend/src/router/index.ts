@@ -93,21 +93,21 @@ const routes = [
   },
   // 兼容旧链接：首页快捷入口「特色商品」与首页商品卡片仍用 /products
   { path: '/products', redirect: '/shop' },
-  { path: '/products/:id', redirect: (to) => `/shop/${to.params.id}` },
+  { path: '/products/:id', redirect: (to: any) => `/shop/${to.params.id}` },
 
-  // ============ 导航相关（成员B，等 stash pop 时补完组件再加） ============
-  // {
-  //   path: '/pois',
-  //   name: 'poi-list',
-  //   component: () => import('../views/PoiList.vue'),
-  //   meta: { title: '景点列表' },
-  // },
-  // {
-  //   path: '/navigate',
-  //   name: 'navigate',
-  //   component: () => import('../views/Navigate.vue'),
-  //   meta: { title: '导航前往' },
-  // },
+  // ============ 导航相关（成员B 补完组件，2026-12-01 解开注释） ============
+  {
+    path: '/pois',
+    name: 'poi-list',
+    component: () => import('../views/PoiList.vue'),
+    meta: { title: '景点导览' },
+  },
+  {
+    path: '/navigate',
+    name: 'navigate',
+    component: () => import('../views/Navigate.vue'),
+    meta: { title: 'AI 导航' },
+  },
 
   // ============ PC 端独立页面 ============
   {
