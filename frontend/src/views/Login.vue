@@ -17,6 +17,7 @@ import {
   mockWechatConfirmApi,
   ssoMockLoginApi,
   certLoginApi,
+  checkUsernameApi,
   type LoginResult,
   type ProviderStatus,
   type WechatQrStatus
@@ -43,6 +44,37 @@ const method = ref<LoginMethod>('password');
 const loading = ref(false);
 const errorMsg = ref('');
 const successMsg = ref('');
+
+// 密码显隐切换（小眼睛）
+const showPassword = ref(false);
+function togglePassword() {
+  showPassword.value = !showPassword.value;
+}
+
+// 注册实时查重（debounce）
+const usernameStatus = ref<'idle' | 'checking' | 'available' | 'taken' | 'invalid'>('idle');
+let checkTimer: ReturnType<typeof setTimeout> | null = null;
+function onUsernameInput() {
+  if (mode.value !== 'register') {
+    usernameStatus.value = 'idle';
+    return;
+  }
+  const v = username.value.trim();
+  if (!v || v.length < 2) {
+    usernameStatus.value = 'idle';
+    return;
+  }
+  if (checkTimer) clearTimeout(checkTimer);
+  usernameStatus.value = 'checking';
+  checkTimer = setTimeout(async () => {
+    try {
+      const exists = await checkUsernameApi(v);
+      usernameStatus.value = exists ? 'taken' : 'available';
+    } catch {
+      usernameStatus.value = 'idle';
+    }
+  }, 350);
+}
 
 /** 各通道模式（用于展示「演示模式」标识） */
 const providers = ref<ProviderStatus | null>(null);
@@ -117,6 +149,11 @@ async function handleSubmit() {
   loading.value = true;
   try {
     if (mode.value === 'register') {
+      if (usernameStatus.value === 'taken') {
+        errorMsg.value = '该用户名已被占用，请换一个';
+        loading.value = false;
+        return;
+      }
       await registerApi(
         username.value.trim(),
         password.value,
@@ -525,12 +562,49 @@ onUnmounted(() => {
         <form v-if="method === 'password'" @submit.prevent="handleSubmit" class="login-form">
           <div class="form-row">
             <label class="label" for="login-username">用户名</label>
-            <input id="login-username" v-model="username" class="input" type="text" placeholder="admin" autocomplete="username" />
+            <div class="input-wrap">
+              <input
+                id="login-username"
+                v-model="username"
+                class="input"
+                type="text"
+                placeholder="admin"
+                autocomplete="username"
+                @input="onUsernameInput"
+              />
+              <!-- 注册时实时查重状态 -->
+              <span
+                v-if="mode === 'register' && usernameStatus !== 'idle'"
+                class="field-hint"
+                :class="`field-hint--${usernameStatus}`"
+              >
+                <template v-if="usernameStatus === 'checking'">检查中…</template>
+                <template v-else-if="usernameStatus === 'available'">✓ 可以使用</template>
+                <template v-else-if="usernameStatus === 'taken'">✗ 已被占用</template>
+              </span>
+            </div>
           </div>
 
           <div class="form-row">
             <label class="label" for="login-password">密码</label>
-            <input id="login-password" v-model="password" class="input" type="password" placeholder="至少 6 位" autocomplete="current-password" />
+            <div class="input-wrap">
+              <input
+                id="login-password"
+                v-model="password"
+                class="input input--with-action"
+                :type="showPassword ? 'text' : 'password'"
+                placeholder="至少 6 位"
+                :autocomplete="mode === 'login' ? 'current-password' : 'new-password'"
+              />
+              <button
+                type="button"
+                class="input-action"
+                :aria-label="showPassword ? '隐藏密码' : '显示密码'"
+                @click="togglePassword"
+              >
+                <span class="eye">{{ showPassword ? '👁️‍🗨️' : '👁️' }}</span>
+              </button>
+            </div>
           </div>
 
           <div class="form-row" v-if="mode === 'register'">
@@ -1002,6 +1076,66 @@ onUnmounted(() => {
 .form-error {
   margin: 0 0 var(--space-4);
 }
+
+/* 带操作按钮/状态提示的输入框容器 */
+.input-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+.input--with-action {
+  padding-right: 42px;
+}
+.input-action {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 36px;
+  height: 36px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text-2);
+  font-size: 18px;
+  border-radius: 6px;
+  transition: background 0.15s;
+}
+.input-action:hover {
+  background: var(--color-bg);
+  color: var(--color-text);
+}
+.eye {
+  line-height: 1;
+}
+
+/* 注册实时查重状态提示 */
+.field-hint {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 12px;
+  white-space: nowrap;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--color-bg);
+}
+.field-hint--checking {
+  color: var(--color-text-2);
+}
+.field-hint--available {
+  color: #059669;
+  background: rgba(5, 150, 105, 0.08);
+}
+.field-hint--taken {
+  color: #dc2626;
+  background: rgba(220, 38, 38, 0.08);
+}
+/* password input 有小眼睛时，username input 的状态提示位置不变（absolute 按各自 input-wrap 定位） */
 
 .captcha-row,
 .code-row {

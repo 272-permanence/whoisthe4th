@@ -18,6 +18,7 @@ import { HttpError } from '../utils/httpError.js';
 import { ErrorCodeEnum } from '../constants/errorCodes.js';
 import { maskSingle } from '../utils/mask.js';
 import { saveLoginLog } from '../services/logService.js';
+import { getAuthDb } from '../services/authDb.js';
 import { getLoggerInstance } from '../common/logger.js';
 import { verifyCaptcha } from '../services/captchaService.js';
 import {
@@ -115,6 +116,21 @@ router.post('/login', passwordLoginLimiter, loginFailIpLimiter, (req: Request, r
   }).catch(() => {});
 
   res.json({ code: 0, message: 'ok', data: result });
+});
+
+/**
+ * GET /api/v1/auth/check-username/:username —— 用户名实时查重（注册体验优化）
+ * 返回 { code: 0, data: { exists: boolean } }，nickname 不参与唯一性校验
+ */
+router.get('/check-username/:username', (req: Request, res: Response) => {
+  const name = String(req.params.username).trim();
+  if (!name || name.length < 2) {
+    res.json({ code: 0, message: 'ok', data: { exists: false } });
+    return;
+  }
+  const db = getAuthDb();
+  const row = db.prepare('SELECT 1 FROM admin_user WHERE username = ?').get(name);
+  res.json({ code: 0, message: 'ok', data: { exists: !!row } });
 });
 
 /**

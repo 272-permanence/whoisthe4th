@@ -92,6 +92,16 @@ export async function registerApi(
   return payload.data;
 }
 
+/** 实时查重用户名（注册体验优化，nickname 不参与唯一性） */
+export async function checkUsernameApi(username: string): Promise<boolean> {
+  const res = await fetch(`${AUTH_BASE}/check-username/${encodeURIComponent(username)}`);
+  const payload = (await res.json()) as ApiResult<{ exists: boolean }>;
+  if (!res.ok || payload.code !== 0) {
+    throw new Error(payload.message || `HTTP ${res.status}`);
+  }
+  return payload.data.exists;
+}
+
 /** 获取当前登录用户信息 */
 export async function getMeApi(): Promise<LoginUser> {
   const token = getToken();
