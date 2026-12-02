@@ -1,0 +1,430 @@
+/**
+ * @file 搜索服务：全文 / 联想 / 语义 / 纠错 / 深分页
+ * @author 第八组（成员C）
+ */
+
+import type { Product } from '../services/authDb.js';
+import {
+  countDocs,
+  es,
+  ES_BIG_INDEX,
+  ES_INDEX,
+  type EsError
+} from './esClient.js';
+import { correctTypos, expandSemantic, stripStopPhrases } from './lexicon.js';
+
+/** 搜索模式 */
+export type SearchMode = 'fulltext' | 'semantic' | 'fuzzy';
+
+/** 一条搜索结果 */
+export interface SearchHit {
+  id: number;
+  kind: string;
+  title: string;
+  summary: string;
+  category: string;
+  price: number | null;
+  rating: number | null;
+  popularity: number;
+  /** 高亮片段（含 <em> 标签） */
+  highlight: { title?: string; summary?: string };
+}
+
+/** 搜索结果集 */
+export interface SearchResult {
+  total: number;
+  took: number;
+  page: number;
+  size: number;
+  mode: SearchMode;
+  /** 语义扩展命中的意图 */
+  intents?: string[];
+  /** 语义扩展出的词 */
+  expanded?: string[];
+  /** 错别字纠正项 */
+  fixes?: Array<{ from: string; to: string }>;
+  /** 无结果时给出的纠正建议 */
+  didYouMean?: string;
+  hits: SearchHit[];
+}
+
+/** ES 命中结构（仅用到的字段） */
+interface EsHit {
+  _id: string;
+  _score: number;
+  _source: Record<string, unknown>;
+  highlight?: Record<string, string[]>;
+}
+
+/** ES search 响应 */
+interface EsSearchResponse {
+  took: number;
+  hits: {
+    total: { value: number } | number;
+    hits: EsHit[];
+  };
+  suggest?: Record<string, Array<{ options: Array<{ text: string; _source?: Record<string, unknown> }> }>>;
+}
+
+/** 把商品实体转换成 ES 文档 */
+export function productToDoc(product: Product): Record<string, unknown> & { id: number } {
+  // 联想词：商品名、分类、城市与通用文创词，保证输入“西/杭/文/纪”等单字也能出候选
+  const keywords = [product.name, product.category ?? '', '西湖', '杭州', '文创', '纪念品', '特产'].filter(Boolean);
+  return {
+    id: product.id,
+    kind: 'product',
+    title: product.name,
+    summary: product.description ?? '',
+    description: product.description ?? '',
+    category: product.category ?? '',
+    tags: [product.category ?? ''].filter(Boolean),
+    city: '西湖',
+    price: product.price,
+    rating: 4.6,
+    popularity: product.sales ?? 0,
+    suggest: keywords,
+    updated_at: product.updated_at || new Date().toISOString()
+  };
+}
+
+/** 把 ES 响应映射为业务结果 */
+function mapHits(hits: EsHit[]): SearchHit[] {
+  return hits.map((hit) => ({
+    id: Number(hit._source.id ?? hit._id),
+    kind: String(hit._source.kind ?? ''),
+    title: String(hit._source.title ?? ''),
+    summary: String(hit._source.summary ?? ''),
+    category: String(hit._source.category ?? ''),
+    price: hit._source.price === undefined ? null : Number(hit._source.price),
+    rating: hit._source.rating === undefined ? null : Number(hit._source.rating),
+    popularity: Number(hit._source.popularity ?? 0),
+    highlight: {
+      title: hit.highlight?.title?.[0],
+      summary: hit.highlight?.summary?.[0]
+    }
+  }));
+}
+
+/** 高亮配置：匹配词用 <em> 包裹 */
+const HIGHLIGHT = {
+  pre_tags: ['<em>'],
+  post_tags: ['</em>'],
+  fields: {
+    title: { number_of_fragments: 0 },
+    summary: { fragment_size: 90, number_of_fragments: 1 }
+  }
+};
+
+/**
+ * 全文检索（含分类过滤与高亮）
+ */
+export async function fullTextSearch(params: {
+  q: string;
+  category?: string;
+  page?: number;
+  size?: number;
+  index?: string;
+}): Promise<SearchResult> {
+  const page = Math.max(1, params.page ?? 1);
+  const size = Math.min(50, Math.max(1, params.size ?? 10));
+  const index = params.index || ES_INDEX;
+  const query = params.q.trim();
+
+  const filter = params.category ? [{ term: { category: params.category } }] : [];
+  const response = await es<EsSearchResponse>('GET', `/${index}/_search`, {
+    from: (page - 1) * size,
+    size,
+    track_total_hits: true,
+    query: {
+      bool: {
+        should: [
+          {
+            multi_match: {
+              query,
+              fields: ['title^4', 'title.prefix^2', 'summary^1.5', 'description', 'category.text^1.2'],
+              type: 'best_fields',
+              operator: 'or'
+            }
+          },
+          { term: { 'title.raw': { value: query, boost: 6 } } }
+        ],
+        minimum_should_match: 1,
+        filter
+      }
+    },
+    highlight: HIGHLIGHT
+  });
+
+  const total = typeof response.hits.total === 'number' ? response.hits.total : response.hits.total.value;
+  return {
+    total,
+    took: response.took,
+    page,
+    size,
+    mode: 'fulltext',
+    hits: mapHits(response.hits.hits)
+  };
+}
+
+/**
+ * 搜索联想：completion suggester（带模糊）+ 前缀匹配兜底
+ * @param q 已输入前缀
+ * @param limit 返回条数
+ */
+export async function suggest(q: string, limit = 8): Promise<string[]> {
+  const prefix = q.trim();
+  if (!prefix) return [];
+  const response = await es<EsSearchResponse>('GET', `/${ES_INDEX}/_search`, {
+    _source: false,
+    size: 0,
+    suggest: {
+      title_suggest: {
+        prefix,
+        completion: {
+          field: 'suggest',
+          size: limit,
+          skip_duplicates: true,
+          fuzzy: { fuzziness: 1 }
+        }
+      }
+    }
+  });
+
+  const fromSuggest = (response.suggest?.title_suggest?.[0]?.options || []).map((item) => item.text);
+
+  // 前缀兜底：completion 未命中时用 keyword 通配匹配中文任意位置
+  if (fromSuggest.length === 0) {
+    const fallback = await es<EsSearchResponse>('GET', `/${ES_INDEX}/_search`, {
+      _source: ['title'],
+      size: limit,
+      query: {
+        bool: {
+          should: [
+            { match_phrase_prefix: { 'title.prefix': prefix } },
+            { wildcard: { 'title.raw': { value: `*${prefix}*` } } }
+          ],
+          minimum_should_match: 1
+        }
+      }
+    });
+    return Array.from(new Set(fallback.hits.hits.map((hit) => String(hit._source.title ?? '')).filter(Boolean))).slice(0, limit);
+  }
+  return Array.from(new Set(fromSuggest)).slice(0, limit);
+}
+
+/**
+ * 语义检索：停用词剔除 + 意图扩展 + 加权检索
+ */
+export async function semanticSearch(params: {
+  q: string;
+  category?: string;
+  page?: number;
+  size?: number;
+}): Promise<SearchResult> {
+  const page = Math.max(1, params.page ?? 1);
+  const size = Math.min(50, Math.max(1, params.size ?? 10));
+  const original = params.q.trim();
+  const { labels, terms, residual } = expandSemantic(original);
+
+  // 构造 should 子句：原查询 + 扩展词
+  const should: Array<Record<string, unknown>> = [
+    {
+      multi_match: {
+        query: stripStopPhrases(original) || original,
+        fields: ['title^3', 'summary^1.5', 'description', 'category.text'],
+        operator: 'or',
+        boost: 1.5
+      }
+    }
+  ];
+  if (residual) {
+    should.push({
+      multi_match: {
+        query: residual,
+        fields: ['title^4', 'summary^2', 'description', 'city^2'],
+        operator: 'or',
+        boost: 2
+      }
+    });
+  }
+  for (const item of terms) {
+    should.push({
+      multi_match: {
+        query: item.term,
+        fields: ['title^2', 'summary', 'category.text^2', 'tags'],
+        boost: item.boost
+      }
+    });
+  }
+
+  const filter = params.category ? [{ term: { category: params.category } }] : [];
+  const response = await es<EsSearchResponse>('GET', `/${ES_INDEX}/_search`, {
+    from: (page - 1) * size,
+    size,
+    track_total_hits: true,
+    query: { bool: { should, minimum_should_match: 1, filter } },
+    highlight: HIGHLIGHT
+  });
+
+  const total = typeof response.hits.total === 'number' ? response.hits.total : response.hits.total.value;
+  return {
+    total,
+    took: response.took,
+    page,
+    size,
+    mode: 'semantic',
+    intents: labels,
+    expanded: terms.map((item) => item.term),
+    hits: mapHits(response.hits.hits)
+  };
+}
+
+/**
+ * 错别字容错检索：显式词典纠错 + ES fuzzy 匹配
+ */
+export async function fuzzySearch(params: {
+  q: string;
+  category?: string;
+  page?: number;
+  size?: number;
+}): Promise<SearchResult> {
+  const page = Math.max(1, params.page ?? 1);
+  const size = Math.min(50, Math.max(1, params.size ?? 10));
+  const { corrected, fixes } = correctTypos(params.q.trim());
+  const filter = params.category ? [{ term: { category: params.category } }] : [];
+
+  const buildQuery = (text: string) => ({
+    bool: {
+      should: [
+        {
+          multi_match: {
+            query: text,
+            fields: ['title^4', 'title.fuzzy^2', 'summary', 'description'],
+            fuzziness: 'AUTO',
+            operator: 'or',
+            minimum_should_match: '60%'
+          }
+        },
+        { match_phrase: { 'title.prefix': text } }
+      ],
+      minimum_should_match: 1,
+      filter
+    }
+  });
+
+  let response = await es<EsSearchResponse>('GET', `/${ES_INDEX}/_search`, {
+    from: (page - 1) * size,
+    size,
+    track_total_hits: true,
+    query: buildQuery(corrected),
+    highlight: HIGHLIGHT
+  });
+
+  let total = typeof response.hits.total === 'number' ? response.hits.total : response.hits.total.value;
+
+  // 仍然无结果：用联想词做一次“你是不是想搜”
+  let didYouMean: string | undefined;
+  if (total === 0) {
+    const guesses = await suggest(corrected, 1).catch(() => []);
+    if (guesses.length > 0) {
+      didYouMean = guesses[0];
+      response = await es<EsSearchResponse>('GET', `/${ES_INDEX}/_search`, {
+        from: 0,
+        size,
+        track_total_hits: true,
+        query: buildQuery(guesses[0]),
+        highlight: HIGHLIGHT
+      });
+      total = typeof response.hits.total === 'number' ? response.hits.total : response.hits.total.value;
+    }
+  }
+
+  return {
+    total,
+    took: response.took,
+    page,
+    size,
+    mode: 'fuzzy',
+    fixes,
+    didYouMean,
+    hits: mapHits(response.hits.hits)
+  };
+}
+
+/**
+ * 千万级深分页演示
+ * @param from 起始偏移（如 4100000）
+ * @param size 条数
+ * @param mode from：from+size 深翻页；after：search_after 游标翻页
+ */
+export async function deepPage(params: {
+  from: number;
+  size: number;
+  mode: 'from' | 'after';
+}): Promise<{
+  mode: string;
+  from: number;
+  size: number;
+  total: number;
+  took: number;
+  docs: Array<{ id: number; title: string; category: string; city: string }>;
+}> {
+  const from = Math.max(0, params.from);
+  const size = Math.min(100, Math.max(1, params.size));
+  const sort = [{ id: 'asc' as const }];
+
+  const mapDocs = (hits: EsHit[]) =>
+    hits.map((hit) => ({
+      id: Number(hit._source.id),
+      title: String(hit._source.title ?? ''),
+      category: String(hit._source.category ?? ''),
+      city: String(hit._source.city ?? '')
+    }));
+
+  if (params.mode === 'after') {
+    // 先定位锚点（第 from 条），再用 search_after 取其后 size 条
+    const anchor = await es<EsSearchResponse>('GET', `/${ES_BIG_INDEX}/_search`, {
+      from,
+      size: 1,
+      sort,
+      track_total_hits: false,
+      _source: ['id']
+    });
+    const pivot = anchor.hits.hits[0];
+    if (!pivot) {
+      return { mode: 'after', from, size, total: 0, took: anchor.took, docs: [] };
+    }
+    const response = await es<EsSearchResponse>('GET', `/${ES_BIG_INDEX}/_search`, {
+      size,
+      sort,
+      search_after: [Number(pivot._source.id)],
+      track_total_hits: true,
+      _source: ['id', 'title', 'category', 'city']
+    });
+    const total = typeof response.hits.total === 'number' ? response.hits.total : response.hits.total.value;
+    return { mode: 'after', from, size, total, took: response.took, docs: mapDocs(response.hits.hits) };
+  }
+
+  const response = await es<EsSearchResponse>(
+    'GET',
+    `/${ES_BIG_INDEX}/_search`,
+    {
+      from,
+      size,
+      sort,
+      track_total_hits: true,
+      _source: ['id', 'title', 'category', 'city']
+    },
+    60000
+  );
+  const total = typeof response.hits.total === 'number' ? response.hits.total : response.hits.total.value;
+  return { mode: 'from', from, size, total, took: response.took, docs: mapDocs(response.hits.hits) };
+}
+
+/** 索引统计：业务索引 / 压测索引文档数 */
+export async function indexStats(): Promise<{ business: number; big: number }> {
+  const [business, big] = await Promise.all([countDocs(ES_INDEX), countDocs(ES_BIG_INDEX)]);
+  return { business, big };
+}
+
+export type { EsError };

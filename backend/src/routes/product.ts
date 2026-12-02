@@ -15,6 +15,10 @@ import {
   type ProductInput
 } from '../services/authDb.js';
 import { ErrorCodeEnum } from '../constants/errorCodes.js';
+// 搜索同步：业务写库 → Outbox → ES（双写 + 增量补偿）
+import { enqueueChange } from '../search/outbox.js';
+import { productToDoc } from '../search/searchService.js';
+import { pushProductNow, removeProductNow } from '../search/sync.js';
 
 const router = Router();
 
@@ -58,6 +62,13 @@ router.post('/', requireRole('admin'), (req: Request, res: Response) => {
     category: body.category,
     imageUrl: body.imageUrl
   });
+  // 双写 ES + 登记变更（失败不影响商品创建，worker 会补偿）
+  const created = findProductById(id);
+  if (created) {
+    const doc = productToDoc(created);
+    enqueueChange('product', id, 'upsert', doc);
+    void pushProductNow(doc);
+  }
   res.status(201).json({ code: 0, message: '创建成功', data: { id } });
 });
 
@@ -74,6 +85,12 @@ router.put('/:id', requireRole('admin'), (req: Request, res: Response) => {
     res.status(404).json({ code: 404, message: '商品不存在' });
     return;
   }
+  const updated = findProductById(id);
+  if (updated) {
+    const doc = productToDoc(updated);
+    enqueueChange('product', id, 'upsert', doc);
+    void pushProductNow(doc);
+  }
   res.json({ code: 0, message: '更新成功' });
 });
 
@@ -89,6 +106,8 @@ router.delete('/:id', requireRole('admin'), (req: Request, res: Response) => {
     res.status(404).json({ code: 404, message: '商品不存在' });
     return;
   }
+  enqueueChange('product', id, 'delete', null);
+  void removeProductNow(id);
   res.json({ code: 0, message: '删除成功' });
 });
 

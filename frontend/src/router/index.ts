@@ -95,6 +95,14 @@ const routes = [
   { path: '/products', redirect: '/shop' },
   { path: '/products/:id', redirect: (to: any) => `/shop/${to.params.id}` },
 
+  // ============ 全站搜索（成员C：ES 全文/语义/纠错/深分页） ============
+  {
+    path: '/search',
+    name: 'search',
+    component: () => import('../views/mobile/SearchPage.vue'),
+    meta: { title: '搜索', public: true },
+  },
+
   // ============ 导航相关（成员B 补完组件，2026-12-01 解开注释） ============
   {
     path: '/pois',

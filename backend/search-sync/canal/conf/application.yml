@@ -1,0 +1,29 @@
+# canal-adapter 主配置（节选自 1.1.7 官方模板，仅保留 ES 同步必需项）
+server:
+  port: 8081
+
+canal.conf:
+  mode: tcp
+  canalServerHost: scenic-canal-server:11111
+  batchSize: 500
+  syncBatchSize: 1000
+  retries: 0
+  timeout:
+  accessKey:
+  secretKey:
+  srcDataSources:
+    defaultDS:
+      url: jdbc:mysql://host.docker.internal:3307/scenic_ai?useUnicode=true&characterEncoding=UTF-8
+      username: root
+      password:
+  canalAdapters:
+    - instance: example
+      groups:
+        - groupId: g1
+          outerAdapters:
+            - name: es7
+              hosts: http://host.docker.internal:9200
+              properties:
+                mode: rest
+                security.auth: ''
+                cluster.name: scenic-search

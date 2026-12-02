@@ -1,0 +1,53 @@
+version: '3.8'
+# ============================================================================
+# Canal → Elasticsearch 同步示例（同步方案二：数据同步中间件）
+# 说明：本文件仅作「Canal 方案」的可运行参考，不参与项目默认启动流程。
+#      项目默认使用的是 backend/src/search/outbox.ts + sync.ts 的自研等效实现
+#      （change_log 充当 binlog，worker 充当 canal-adapter），原理见同目录 README.md。
+# 用法：在本目录执行 `docker compose up -d`，再把 MySQL 业务库的 binlog 打开。
+# ============================================================================
+services:
+  canal-server:
+    image: canal/canal-server:v1.1.7
+    container_name: scenic-canal-server
+    restart: always
+    ports:
+      - '11111:11111'
+    environment:
+      # 业务库地址：MySQL 需开启 row 模式 binlog（log_bin=ON, binlog_format=ROW）
+      canal.instance.master.address: host.docker.internal:3307
+      canal.instance.dbUsername: root
+      canal.instance.dbPassword: ''
+      canal.instance.filter.regex: scenic_ai\\.product
+    volumes:
+      - ./conf/example/instance.properties:/home/admin/canal-server/conf/example/instance.properties
+    depends_on:
+      - canal-adapter
+
+  canal-adapter:
+    image: canal/canal-adapter:v1.1.7
+    container_name: scenic-canal-adapter
+    restart: always
+    ports:
+      - '8081:8081'
+    environment:
+      # 适配器把 canal 解析出的行变更写入 ES
+      canal.conf: /opt/canal-adapter/conf
+      ES_URL: http://host.docker.internal:9200
+    volumes:
+      - ./conf/application.yml:/opt/canal-adapter/conf/application.yml
+      - ./conf/es7:/opt/canal-adapter/conf/es7
+    depends_on:
+      - elasticsearch
+
+  # 如需连本项目之外的独立 ES，可保留；本机已有 ES 时把下面整段删掉即可
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.9.2
+    container_name: scenic-es-for-canal
+    restart: always
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - ES_JAVA_OPTS=-Xms1g -Xmx1g
+    ports:
+      - '9200:9200'

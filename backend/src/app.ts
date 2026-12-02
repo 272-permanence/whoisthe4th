@@ -42,6 +42,8 @@ import guideRouter from './routes/guide.js';
 import poiRouter from './routes/poi.js';
 import logsRouter from './routes/logs.js';
 import csRouter from './routes/cs.js';
+// 成员C：ES 全文/语义搜索模块
+import searchRouter, { initSearchModule } from './search/routes.js';
 
 // ========== 初始化函数 & 中间件 ==========
 import { initAnalyticsTables, closeDb } from './analytics/db.js';
@@ -101,6 +103,8 @@ app.use('/api/v1/content', contentRouter);
 app.use('/api/v1/admin/content', adminContentRouter);
 app.use('/api/v1/admin/users', userRouter);
 app.use('/api/v1/admin/upload', uploadRouter);
+// 成员C：ES 全文检索 / 联想 / 语义 / 纠错 / 深分页
+app.use('/api/v1/search', searchRouter);
 
 // 成员D
 app.use('/api/v1/lost-found', lostFoundRouter);
@@ -159,6 +163,11 @@ async function bootstrap(): Promise<void> {
       await startLogQueueConsumer();
     }
     await startAnalyticsPush();
+
+    // ES 搜索模块：不可用时仅告警，不影响主服务启动
+    void initSearchModule().catch((e) => {
+      log.WARN(`ES 搜索模块初始化跳过: ${String(e)}`);
+    });
 
     // 创建 HTTP server（Socket.IO 需要挂载在同一个 server 上）
     const server = http.createServer(app);
