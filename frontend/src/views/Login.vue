@@ -602,7 +602,16 @@ onUnmounted(() => {
                 :aria-label="showPassword ? '隐藏密码' : '显示密码'"
                 @click="togglePassword"
               >
-                <span class="eye">{{ showPassword ? '👁️‍🗨️' : '👁️' }}</span>
+                <svg v-if="showPassword" class="eye-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+                <svg v-else class="eye-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a18.5 18.5 0 0 1 3.17-4.19" />
+                  <path d="M9.9 4.24A10.94 10.94 0 0 1 12 4c6.5 0 10 7 10 7a18.5 18.5 0 0 1-2.16 3.19" />
+                  <path d="M14.12 14.12A3 3 0 1 1 9.88 9.88" />
+                  <line x1="1" y1="1" x2="23" y2="23" />
+                </svg>
               </button>
             </div>
           </div>
@@ -1108,8 +1117,11 @@ onUnmounted(() => {
   background: var(--color-bg);
   color: var(--color-text);
 }
-.eye {
-  line-height: 1;
+.eye-svg {
+  width: 20px;
+  height: 20px;
+  display: block;
+  flex-shrink: 0;
 }
 
 /* 注册实时查重状态提示 */
