@@ -137,6 +137,7 @@ export async function removeProductNow(id: number): Promise<void> {
 /** 启动后台增量同步 worker（进程内定时任务） */
 export function startSyncWorker(): void {
   if (!state.enabled || timer) return;
+  state.running = true;
   timer = setInterval(() => {
     void syncPendingChanges().catch(() => undefined);
   }, ES_SYNC_INTERVAL);
@@ -151,4 +152,5 @@ export function stopSyncWorker(): void {
     clearInterval(timer);
     timer = null;
   }
+  state.running = false;
 }
