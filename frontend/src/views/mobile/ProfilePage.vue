@@ -3,7 +3,7 @@
  * @file 个人中心页（成员D · 骨架 → 成员C · 真实登录态 + 退出跳登录 + 商品入口）
  * @description 登录态由 Pinia userStore 管理，退出后直接 router.replace('/login')
  * @author 第八组（成员D + 成员C）
- * @date 2026-11-25
+ * @date 2026-11-25（2026-12-01 双端视觉改版）
  */
 import { computed } from 'vue';
 import { useRouter } from 'vue-router';
@@ -32,8 +32,9 @@ const menuGroups = computed(() => [
     items: [
       { icon: 'shop-o', label: '文创商城', desc: '景区周边好物', onClick: () => router.push('/products') },
       { icon: 'search', label: '全站搜索', desc: '景点 / 商品 / 攻略', onClick: () => router.push('/search') },
+      { icon: 'star-o', label: '我的收藏', desc: '收藏的文创好物', onClick: () => router.push('/favorites') },
       { icon: 'location-o', label: '我的发布', desc: '失物招领 / 寻亲', onClick: () => showToast('功能开发中') },
-      { icon: 'orders-o', label: '我的订单', desc: '商品购买记录', onClick: () => showToast('功能开发中') },
+      { icon: 'orders-o', label: '我的订单', desc: '商品购买记录', onClick: () => router.push('/orders') },
     ],
   },
   {
@@ -73,7 +74,7 @@ async function doLogout() {
       title: '确认退出',
       message: '退出后需要重新登录才能使用账号功能',
       confirmButtonText: '退出',
-      confirmButtonColor: '#ff4d4f',
+      confirmButtonColor: '#C45F55',
     });
   } catch {
     return; // 用户点了取消
@@ -115,36 +116,63 @@ async function doLogout() {
         </div>
         <van-button
           v-if="!userStore.isLoggedIn"
-          type="primary"
-          size="small"
+          class="login-btn"
           round
+          size="small"
           @click="router.push('/login')"
         >
           登录
         </van-button>
       </div>
+
+      <!-- 桌面端：账号操作移入用户卡 -->
+      <div class="user-card__actions">
+        <van-button
+          v-if="userStore.isLoggedIn"
+          class="user-card__logout"
+          round
+          block
+          @click="doLogout"
+        >
+          退出登录
+        </van-button>
+        <van-button
+          v-else
+          class="user-card__login"
+          round
+          block
+          @click="router.push('/login')"
+        >
+          立即登录
+        </van-button>
+      </div>
     </div>
 
     <!-- 菜单分组 -->
-    <template v-for="group in menuGroups" :key="group.title">
-      <van-cell-group
-        inset
-        class="menu-group"
-        :style="{ display: group.hidden ? 'none' : undefined }"
+    <div class="menu-grid">
+      <section
+        v-for="group in menuGroups"
+        :key="group.title"
+        v-show="!group.hidden"
+        :class="['menu-section', { 'menu-section--account': group.title === '账号' }]"
       >
-        <template #title class="menu-title">{{ group.title }}</template>
-        <van-cell
-          v-for="item in group.items"
-          :key="item.label"
-          :title="item.label"
-          :icon="item.icon"
-          :value="item.desc || undefined"
-          is-link
-          :class="{ 'cell-danger': item.danger }"
-          @click="item.onClick"
-        />
-      </van-cell-group>
-    </template>
+        <van-cell-group inset class="menu-group">
+          <template #title>
+            <span class="menu-title">{{ group.title }}</span>
+          </template>
+          <van-cell
+            v-for="item in group.items"
+            :key="item.label"
+            :title="item.label"
+            :icon="item.icon"
+            :value="item.desc || undefined"
+            is-link
+            :class="{ 'cell-danger': (item as { danger?: boolean }).danger }"
+            @click="item.onClick"
+          />
+        </van-cell-group>
+      </section>
+    </div>
 
     <p class="page-footer">景区导览 AI · 第八组 · v1.0</p>
   </div>
@@ -152,37 +180,37 @@ async function doLogout() {
 
 <style scoped>
 .profile-page {
-  padding-bottom: 60px;
-  background: #f5f6f8;
-  min-height: 100%;
+  padding-bottom: 24px;
 }
 
 /* ============ 用户卡片 ============ */
 .user-card {
   position: relative;
   overflow: hidden;
-  padding: 28px 20px 24px;
-  background: linear-gradient(135deg, #0d6efd 0%, #667eea 100%);
+  padding: 28px 20px 26px;
+  background:
+    radial-gradient(circle at 88% 0%, rgba(255, 255, 255, 0.16) 0%, transparent 45%),
+    linear-gradient(135deg, #3F564B 0%, #5F7D6D 55%, #8FA898 100%);
   color: #fff;
 }
 .bg-decor {
   position: absolute;
-  right: -30px;
-  top: -30px;
-  width: 160px;
-  height: 160px;
+  right: -40px;
+  bottom: -50px;
+  width: 180px;
+  height: 180px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.08);
 }
 .bg-decor::after {
   content: '';
   position: absolute;
-  right: 20px;
-  bottom: 20px;
-  width: 100px;
-  height: 100px;
+  left: -90px;
+  top: -70px;
+  width: 120px;
+  height: 120px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.08);
 }
 .card-content {
   position: relative;
@@ -194,7 +222,7 @@ async function doLogout() {
   width: 64px;
   height: 64px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.22);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -206,12 +234,18 @@ async function doLogout() {
   min-width: 0;
 }
 .user-name {
+  font-family: var(--font-serif);
   font-size: 20px;
-  font-weight: 700;
+  font-weight: 600;
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+.user-card :deep(.van-tag) {
+  background: rgba(255, 255, 255, 0.22);
+  border: none;
+  color: #fff;
 }
 .user-meta {
   font-size: 12px;
@@ -224,29 +258,143 @@ async function doLogout() {
 .user-meta .dot {
   opacity: 0.6;
 }
+.login-btn {
+  flex-shrink: 0;
+  background: #fff;
+  border: none;
+  color: var(--color-primary);
+  font-weight: 600;
+  padding: 0 20px;
+}
+
+/* 桌面端账号操作按钮（移动端隐藏） */
+.user-card__actions {
+  display: none;
+}
 
 /* ============ 菜单 ============ */
-.menu-group {
-  margin-top: 16px;
-  border-radius: 12px;
-  overflow: hidden;
+.menu-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+  padding: 16px 12px 0;
 }
+
+.menu-section {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.menu-group {
+  margin: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--color-surface);
+}
+
+/* Vant inset 组标题是卡片的兄弟节点，压缩默认留白 */
+.menu-section :deep(.van-cell-group__title--inset) {
+  padding: 0 4px 6px;
+}
+
 .menu-title {
   font-size: 12px;
-  color: #969799;
-  font-weight: 500;
+  font-weight: 600;
+  color: var(--color-text-2);
+  letter-spacing: 0.5px;
 }
+
 .cell-danger {
-  color: #ff4d4f !important;
+  color: var(--color-danger) !important;
 }
 :deep(.cell-danger .van-cell__title) {
-  color: #ff4d4f;
+  color: var(--color-danger);
 }
 
 .page-footer {
   text-align: center;
   font-size: 11px;
-  color: #c8c9cc;
+  color: var(--color-text-3);
   margin-top: 28px;
+}
+
+/* ============ 桌面 ============ */
+@media (min-width: 960px) {
+  .profile-page {
+    display: grid;
+    grid-template-columns: 320px minmax(0, 1fr);
+    gap: 24px;
+    align-items: start;
+    padding-bottom: 40px;
+  }
+
+  .user-card {
+    position: sticky;
+    top: 88px;
+    border-radius: var(--radius-md);
+    padding: 36px 32px 30px;
+  }
+  .card-content {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 16px;
+  }
+  .avatar {
+    width: 88px;
+    height: 88px;
+  }
+  .user-name {
+    font-size: 26px;
+  }
+  .user-meta {
+    flex-wrap: wrap;
+    font-size: 13px;
+  }
+  /* 桌面端登录按钮由 user-card__actions 提供 */
+  .login-btn {
+    display: none;
+  }
+
+  .user-card__actions {
+    display: flex;
+    width: 100%;
+    margin-top: 26px;
+    padding-top: 22px;
+    border-top: 1px solid rgba(255, 255, 255, 0.22);
+  }
+  .user-card__logout {
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(255, 255, 255, 0.42);
+    color: #fff;
+    font-weight: 600;
+  }
+  .user-card__logout:hover {
+    background: rgba(255, 255, 255, 0.22);
+    border-color: rgba(255, 255, 255, 0.62);
+  }
+  .user-card__login {
+    background: #fff;
+    border: none;
+    color: var(--color-primary);
+    font-weight: 600;
+  }
+
+  .menu-grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+    padding: 0;
+    align-items: start;
+  }
+  /* 账号操作已在左侧用户卡中，菜单区不再重复 */
+  .menu-section--account {
+    display: none !important;
+  }
+
+  .page-footer {
+    grid-column: 1 / -1;
+    margin-top: 8px;
+  }
 }
 </style>

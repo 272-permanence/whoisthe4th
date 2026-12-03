@@ -183,6 +183,11 @@ export const config = {
     expiresIn: readText('JWT_EXPIRES_IN', '7d')
   },
 
+  // 支付（成员D · mock 支付链路）：mock 为演示收银台，接入真实渠道后实现 provider 再切换
+  pay: {
+    provider: readText('PAY_PROVIDER', 'mock')
+  },
+
   // 统一身份认证（成员C）：默认全部为 mock 演示模式，无需外部资质
   unified: {
     email: {

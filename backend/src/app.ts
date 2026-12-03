@@ -44,6 +44,10 @@ import logsRouter from './routes/logs.js';
 import csRouter from './routes/cs.js';
 // 成员C：ES 全文/语义搜索模块
 import searchRouter, { initSearchModule } from './search/routes.js';
+// 成员D：订单与支付
+import orderRouter from './routes/order.js';
+import paymentRouter from './routes/payment.js';
+import { getPaymentProvider } from './services/payment/index.js';
 
 // ========== 初始化函数 & 中间件 ==========
 import { initAnalyticsTables, closeDb } from './analytics/db.js';
@@ -113,6 +117,13 @@ app.use('/api/v1/routes', guideRouter);
 app.use('/api/v1/poi', poiRouter);
 app.use('/api/v1/logs', logsRouter);
 app.use('/api/v1/cs', csRouter);
+
+// 成员D：商品订单 + mock 支付链路（真实渠道接入见 services/payment/provider.ts）
+app.use('/api/v1/orders', orderRouter);
+// mock 收银回调仅在模拟支付模式挂载；换成真实 provider 后由各自的验签通知接口接管
+if (getPaymentProvider().name === 'mock') {
+  app.use('/api/v1/payments', paymentRouter);
+}
 
 // ========== 健康检查 ==========
 app.get('/health', (_req, res) => {

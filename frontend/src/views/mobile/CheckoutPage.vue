@@ -1,0 +1,276 @@
+<script setup lang="ts">
+/**
+ * @file 确认订单页（成员D · mock 支付链路）
+ * @author 第八组（成员D）
+ * @date 2026-12-01
+ * @description 展示商品与数量，创建订单并跳转收银台。
+ *              页面上的合计仅作展示，金额以服务端下单结果为准。
+ */
+import { computed, onMounted, ref } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { closeToast, showLoadingToast, showToast } from 'vant';
+import { fetchHomeProductDetail, type HomeProduct } from '../../api/home';
+import { createOrder, startPayment } from '../../api/order';
+
+const route = useRoute();
+const router = useRouter();
+const product = ref<HomeProduct | null>(null);
+const quantity = ref(1);
+const submitting = ref(false);
+
+const maxQuantity = computed(() => Math.max(Math.min(product.value?.stock ?? 0, 99), 1));
+const totalPrice = computed(() => (Number(product.value?.price ?? 0) * quantity.value).toFixed(2));
+
+async function load() {
+  showLoadingToast({ message: '加载中...', forbidClick: true, duration: 0 });
+  try {
+    product.value = await fetchHomeProductDetail(Number(route.params.productId));
+  } catch (err) {
+    showToast((err as Error).message || '商品加载失败');
+  } finally {
+    closeToast();
+  }
+}
+
+async function onSubmit() {
+  if (!product.value || submitting.value) return;
+  submitting.value = true;
+  showLoadingToast({ message: '正在创建订单...', forbidClick: true, duration: 0 });
+  try {
+    const order = await createOrder(product.value.id, quantity.value);
+    const payment = await startPayment(order.order_no);
+    closeToast();
+    // mock 返回站内收银台路由；真实渠道返回外部支付链接，统一跳转
+    if (payment.payUrl.startsWith('/')) router.replace(payment.payUrl);
+    else window.location.href = payment.payUrl;
+  } catch (err) {
+    closeToast();
+    showToast((err as Error).message || '下单失败');
+    submitting.value = false;
+  }
+}
+
+onMounted(load);
+</script>
+
+<template>
+  <div class="checkout-page">
+    <button class="back-btn" type="button" @click="router.back()">
+      <van-icon name="arrow-left" /> 返回
+    </button>
+
+    <template v-if="product?.name">
+      <!-- 商品摘要 -->
+      <section class="card product-card">
+        <div class="product-thumb">
+          <img v-if="product.image_url" :src="product.image_url" :alt="product.name" />
+          <span v-else class="thumb-placeholder">🎁</span>
+        </div>
+        <div class="product-info">
+          <div class="product-name">{{ product.name }}</div>
+          <div class="product-desc">{{ product.description || '景区特色商品' }}</div>
+          <div class="product-price">¥{{ Number(product.price).toFixed(2) }}</div>
+        </div>
+      </section>
+
+      <!-- 购买数量 -->
+      <section class="card row-card">
+        <span class="row-label">购买数量</span>
+        <van-stepper v-model="quantity" :min="1" :max="maxQuantity" integer />
+      </section>
+
+      <!-- 金额汇总 -->
+      <section class="card summary-card">
+        <div class="summary-row">
+          <span>商品金额</span>
+          <span>¥{{ totalPrice }}</span>
+        </div>
+        <div class="summary-row summary-row--total">
+          <span>应付合计</span>
+          <strong>¥{{ totalPrice }}</strong>
+        </div>
+        <p class="summary-note">金额以服务端订单为准，提交后进入收银台完成支付。</p>
+      </section>
+    </template>
+
+    <p v-else class="empty-hint">商品加载中...</p>
+
+    <footer class="checkout-footer">
+      <div class="footer-total">
+        合计：<strong>¥{{ totalPrice }}</strong>
+      </div>
+      <van-button
+        type="primary"
+        :loading="submitting"
+        :disabled="!product || !product.stock || product.stock <= 0"
+        @click="onSubmit"
+      >
+        提交订单并支付
+      </van-button>
+    </footer>
+  </div>
+</template>
+
+<style scoped>
+.checkout-page {
+  min-height: 100vh;
+  padding-bottom: 96px;
+  background: var(--color-bg, #F7F6F2);
+}
+
+.back-btn {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 12px 16px;
+  width: fit-content;
+  background: transparent;
+  border: none;
+  color: var(--color-primary, #526F61);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.card {
+  margin: 0 16px 12px;
+  padding: 14px;
+  background: var(--color-surface, #FFFFFF);
+  border: 1px solid var(--color-border, #E8E8E2);
+  border-radius: var(--radius-md, 12px);
+}
+
+.product-card {
+  display: flex;
+  gap: 12px;
+}
+.product-thumb {
+  flex-shrink: 0;
+  width: 88px;
+  height: 88px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #F0EFEA;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 32px;
+}
+.product-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.product-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.product-name {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--color-text, #303A35);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.product-desc {
+  font-size: 12px;
+  color: var(--color-text-2, #7B827D);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.product-price {
+  margin-top: auto;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--color-danger, #C45F55);
+}
+
+.row-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.row-label {
+  font-size: 14px;
+  color: var(--color-text, #303A35);
+}
+
+.summary-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.summary-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--color-text-2, #7B827D);
+}
+.summary-row--total {
+  padding-top: 8px;
+  border-top: 1px dashed var(--color-border, #E8E8E2);
+  font-size: 14px;
+  color: var(--color-text, #303A35);
+}
+.summary-row--total strong {
+  font-size: 18px;
+  color: var(--color-danger, #C45F55);
+}
+.summary-note {
+  margin: 0;
+  font-size: 11px;
+  color: var(--color-text-3, #A6ADA8);
+}
+
+.empty-hint {
+  padding: 60px 0;
+  text-align: center;
+  font-size: 13px;
+  color: var(--color-text-3, #A6ADA8);
+}
+
+.checkout-footer {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  background: #FFFFFF;
+  border-top: 1px solid var(--color-border, #E8E8E2);
+}
+.footer-total {
+  flex: 1;
+  font-size: 13px;
+  color: var(--color-text-2, #7B827D);
+}
+.footer-total strong {
+  font-size: 18px;
+  color: var(--color-danger, #C45F55);
+}
+
+@media (min-width: 960px) {
+  .checkout-page {
+    max-width: 640px;
+    margin: 0 auto;
+    padding-bottom: 24px;
+  }
+  .checkout-footer {
+    position: static;
+    margin-top: 16px;
+    border: 1px solid var(--color-border, #E8E8E2);
+    border-radius: var(--radius-md, 12px);
+  }
+}
+</style>

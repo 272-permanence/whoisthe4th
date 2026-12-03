@@ -1,29 +1,105 @@
 <script setup lang="ts">
 /**
  * @file 商品详情页（成员C 用户端）
- * @description 走 /api/v1/products/:id，展示名称/价格/库存/描述/图片
- * @date 2026-11-25
+ * @description 与商城列表/首页同源（/api/v1/home/products/:id），展示名称/价格/库存/描述/图片
+ * @date 2026-12-01
  */
 import { ref, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { showToast, showLoadingToast, closeToast } from 'vant';
-import { getProductApi, type Product } from '../../api/product';
+import {
+  fetchHomeProductDetail,
+  toggleProductLike,
+  toggleProductFavorite,
+  type HomeProduct,
+} from '../../api/home';
+import { useUserStore } from '../../stores/user';
 
 const route = useRoute();
 const router = useRouter();
-const product = ref<Product | null>(null);
+const userStore = useUserStore();
+const product = ref<HomeProduct | null>(null);
 const loading = ref(true);
+const liked = ref(false);
+const favorited = ref(false);
+const likePending = ref(false);
+const favPending = ref(false);
+
+function uid() {
+  return userStore.userInfo?.id ?? 'anonymous';
+}
 
 async function load() {
   showLoadingToast({ message: '加载中...', forbidClick: true, duration: 0 });
   try {
     const id = Number(route.params.id);
-    product.value = await getProductApi(id);
+    product.value = await fetchHomeProductDetail(id, uid());
+    liked.value = !!product.value.liked;
+    favorited.value = !!product.value.favorited;
   } catch (err) {
     showToast((err as Error).message || '商品加载失败');
   } finally {
     closeToast();
     loading.value = false;
+  }
+}
+
+async function onLike() {
+  if (!product.value || likePending.value) return;
+  likePending.value = true;
+  try {
+    const res = await toggleProductLike(product.value.id, uid());
+    liked.value = res.liked;
+    product.value.like_count = res.likeCount;
+  } catch (err) {
+    showToast((err as Error).message || '操作失败');
+  } finally {
+    likePending.value = false;
+  }
+}
+
+async function onFavorite() {
+  if (!product.value || favPending.value) return;
+  favPending.value = true;
+  try {
+    const res = await toggleProductFavorite(product.value.id, uid());
+    favorited.value = res.favorited;
+    product.value.favorite_count = res.favoriteCount;
+  } catch (err) {
+    showToast((err as Error).message || '操作失败');
+  } finally {
+    favPending.value = false;
+  }
+}
+
+function goCheckout() {
+  if (!product.value) return;
+  router.push(`/checkout/${product.value.id}`);
+}
+
+/** 分享：优先系统分享面板，不支持时复制商品链接 */
+async function onShare() {
+  if (!product.value) return;
+  const url = `${window.location.origin}/shop/${product.value.id}`;
+  const shareData = {
+    title: product.value.name,
+    text: `${product.value.name} · ¥${Number(product.value.price).toFixed(2)} | 景区文创商城`,
+    url,
+  };
+  if (navigator.share) {
+    try {
+      await navigator.share(shareData);
+      return;
+    } catch (err) {
+      // 用户取消系统分享面板不算失败
+      if ((err as DOMException)?.name === 'AbortError') return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    showToast('链接已复制，快分享给朋友吧');
+  } catch {
+    showToast(`复制失败，请手动复制：${url}`);
   }
 }
 
@@ -60,31 +136,48 @@ onMounted(load);
 
     <!-- 价格 -->
     <div class="product-price-row">
-      <div class="product-price">¥{{ product.price.toFixed(2) }}</div>
+      <div class="product-price">¥{{ Number(product.price).toFixed(2) }}</div>
     </div>
 
-    <!-- 底部操作栏：点赞 / 收藏 / 分享（预留静态按钮，埋点由成员B接入） -->
+    <!-- 底部操作栏：点赞 / 收藏（持久化到后端，去重可取消） / 分享（预留） -->
     <footer class="product-footer">
-      <button class="footer-btn" type="button">
-        <van-icon name="good-job-o" />
+      <button
+        class="footer-btn"
+        :class="{ 'footer-btn--active': liked }"
+        type="button"
+        :disabled="likePending"
+        @click="onLike"
+      >
+        <van-icon :name="liked ? 'good-job' : 'good-job-o'" />
         <span>{{ product.like_count ?? 0 }}</span>
         <small>点赞</small>
       </button>
 
-      <button class="footer-btn" type="button">
-        <van-icon name="star-o" />
+      <button
+        class="footer-btn"
+        :class="{ 'footer-btn--active': favorited }"
+        type="button"
+        :disabled="favPending"
+        @click="onFavorite"
+      >
+        <van-icon :name="favorited ? 'star' : 'star-o'" />
         <span>{{ product.favorite_count ?? 0 }}</span>
         <small>收藏</small>
       </button>
 
-      <button class="footer-btn" type="button">
+      <button class="footer-btn" type="button" @click="onShare">
         <van-icon name="share-o" />
         <small>分享</small>
       </button>
 
       <div class="footer-buy">
-        <van-button type="primary" block :disabled="!product.stock || product.stock <= 0">
-          立即购买
+        <van-button
+          type="primary"
+          block
+          :disabled="!product.stock || product.stock <= 0"
+          @click="goCheckout"
+        >
+          {{ product.stock && product.stock > 0 ? '立即购买' : '已售罄' }}
         </van-button>
       </div>
     </footer>
@@ -210,7 +303,66 @@ onMounted(load);
 .footer-btn--active {
   color: var(--color-primary, #526F61);
 }
+.footer-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
 .footer-buy {
   flex: 1;
+}
+
+/* ============ 桌面：图片左、信息右 ============ */
+@media (min-width: 960px) {
+  .product-detail {
+    display: grid;
+    grid-template-columns: 460px minmax(0, 1fr);
+    grid-template-areas:
+      'back back'
+      'image info'
+      'image price'
+      'image footer';
+    grid-template-rows: auto auto auto 1fr;
+    column-gap: 36px;
+    align-items: start;
+    max-width: 1000px;
+    margin: 0 auto;
+    padding: 0 0 24px;
+    min-height: 0;
+    background: transparent;
+  }
+
+  .back-btn {
+    grid-area: back;
+    position: static;
+    padding: 4px 0 16px;
+  }
+
+  .product-image {
+    grid-area: image;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--color-border);
+  }
+
+  .product-info {
+    grid-area: info;
+    padding: 0;
+  }
+  .product-name {
+    font-size: 26px;
+  }
+
+  .product-price-row {
+    grid-area: price;
+    padding: 16px 0 0;
+  }
+
+  .product-footer {
+    grid-area: footer;
+    position: static;
+    margin-top: 24px;
+    padding: 14px 16px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+  }
 }
 </style>

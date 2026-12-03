@@ -6,7 +6,7 @@
  * @author 第八组（成员D）
  * @date 2026-10-27
  */
-import { reactive, ref } from 'vue';
+import { reactive, ref, onMounted, onBeforeUnmount } from 'vue';
 import { useRouter } from 'vue-router';
 import { showToast, showLoadingToast, closeToast } from 'vant';
 import { createLostFound, type LostFoundCreateInput } from '../../api';
@@ -32,13 +32,25 @@ const categoryPickerColumns = [
   { text: '其他', value: 'other' },
 ];
 
-const showCategoryPicker = ref(false);
+/** 分类下拉展开状态（替代整屏 van-picker 弹层） */
+const showCategoryMenu = ref(false);
 const submitting = ref(false);
 
-function onConfirmCategory({ selectedOptions }: { selectedOptions: Array<{ text: string; value: string }> }) {
-  form.category = selectedOptions[0].value;
-  showCategoryPicker.value = false;
+function toggleCategoryMenu() {
+  showCategoryMenu.value = !showCategoryMenu.value;
 }
+
+function pickCategory(value: string) {
+  form.category = value;
+  showCategoryMenu.value = false;
+}
+
+function closeCategoryOnOutside(e: MouseEvent) {
+  if (!(e.target as HTMLElement).closest('.category-field')) showCategoryMenu.value = false;
+}
+
+onMounted(() => document.addEventListener('click', closeCategoryOnOutside));
+onBeforeUnmount(() => document.removeEventListener('click', closeCategoryOnOutside));
 
 const categoryLabel = () =>
   categoryPickerColumns.find((c) => c.value === form.category)?.text || '其他';
@@ -91,7 +103,15 @@ async function onSubmit() {
 
 <template>
   <div class="publish-page">
-    <van-form @submit="onSubmit">
+    <header class="page-head">
+      <button class="back-link" type="button" @click="router.back()">‹ 返回列表</button>
+      <p class="page-kicker">PUBLISH</p>
+      <h1>发布失物招领</h1>
+      <p class="page-sub">写清物品特征与联系方式，方便失主或拾获者联系你</p>
+    </header>
+
+    <div class="form-card">
+      <van-form @submit="onSubmit">
       <!-- 类型 -->
       <van-cell-group inset>
         <van-field label="类型" required>
@@ -103,14 +123,29 @@ async function onSubmit() {
           </template>
         </van-field>
 
-        <van-field
-          label="分类"
-          :value="categoryLabel()"
-          readonly
-          required
-          is-link
-          @click="showCategoryPicker = true"
-        />
+        <div class="category-field">
+          <van-field
+            label="分类"
+            :model-value="categoryLabel()"
+            readonly
+            required
+            is-link
+            @click="toggleCategoryMenu"
+          />
+          <div v-if="showCategoryMenu" class="category-panel">
+            <button
+              v-for="c in categoryPickerColumns"
+              :key="c.value"
+              type="button"
+              class="category-option"
+              :class="{ 'category-option--active': form.category === c.value }"
+              @click="pickCategory(c.value)"
+            >
+              {{ c.text }}
+              <van-icon v-if="form.category === c.value" name="success" />
+            </button>
+          </div>
+        </div>
 
         <van-field
           v-model="form.title"
@@ -173,23 +208,63 @@ async function onSubmit() {
           立即发布
         </van-button>
       </div>
-    </van-form>
-
-    <!-- 分类 picker -->
-    <van-popup v-model:show="showCategoryPicker" position="bottom">
-      <van-picker
-        :columns="categoryPickerColumns"
-        @confirm="onConfirmCategory"
-        @cancel="showCategoryPicker = false"
-      />
-    </van-popup>
+      </van-form>
+    </div>
   </div>
 </template>
 
 <style scoped>
 .publish-page {
-  padding: 12px;
-  padding-bottom: 80px;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 0 12px 24px;
+}
+
+.page-head {
+  margin-bottom: 18px;
+}
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  margin-bottom: 10px;
+  padding: 4px 12px 4px 4px;
+  border: none;
+  background: none;
+  color: var(--color-text-2);
+  font-size: 13px;
+  cursor: pointer;
+}
+.back-link:hover {
+  color: var(--color-primary);
+}
+.page-kicker {
+  margin: 0 0 6px;
+  font-size: 10px;
+  letter-spacing: 2.2px;
+  color: var(--color-text-3);
+}
+.page-head h1 {
+  margin: 0 0 4px;
+  font-family: var(--font-serif);
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+.page-sub {
+  margin: 0;
+  font-size: 13px;
+  color: var(--color-text-2);
+}
+
+.form-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 6px 0 20px;
+  overflow: hidden;
+}
+.form-card :deep(.van-cell-group--inset) {
+  margin: 0;
 }
 
 .image-upload {
@@ -198,18 +273,70 @@ async function onSubmit() {
   justify-content: center;
   width: 80px;
   height: 80px;
-  border: 1px dashed #dcdee0;
-  border-radius: 8px;
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-sm);
   cursor: pointer;
-  background: #fafafa;
+  background: var(--color-bg);
+}
+
+/* 分类下拉：锚定在字段下方的小面板，替代整屏底部 picker 弹层 */
+.category-field {
+  position: relative;
+}
+.category-panel {
+  position: absolute;
+  top: calc(100% - 4px);
+  right: 16px;
+  z-index: 30;
+  width: 200px;
+  padding: 6px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 8px 24px rgba(48, 58, 53, 0.14);
+}
+.category-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 9px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text-2);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+.category-option:hover {
+  background: var(--color-bg);
+  color: var(--color-text);
+}
+.category-option--active {
+  color: var(--color-primary);
+  font-weight: 600;
 }
 .image-upload .add-icon {
   font-size: 28px;
-  color: #969799;
+  color: var(--color-text-3);
 }
 
 .submit-wrap {
   margin-top: 24px;
   padding: 0 16px;
+}
+
+@media (min-width: 960px) {
+  .publish-page {
+    padding: 0 0 24px;
+  }
+  .page-head h1 {
+    font-size: 28px;
+  }
+  .form-card {
+    padding: 10px 8px 24px;
+  }
 }
 </style>

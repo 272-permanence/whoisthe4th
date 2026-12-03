@@ -29,10 +29,12 @@ INSERT INTO digital_human_config (config_key, config_value, description) VALUES
 ), '首页轮播图（JSON 数组）'),
 
 ('home_quick_entries', JSON_ARRAY(
-  JSON_OBJECT('icon', 'service-o',  'label', 'AI 导览', 'path', '/interaction',   'color', '#1989fa'),
-  JSON_OBJECT('icon', 'location-o', 'label', '景色推荐', 'path', '/poi',          'color', '#07c160'),
-  JSON_OBJECT('icon', 'guide-o',    'label', '游玩攻略', 'path', '/routes',       'color', '#ff976a'),
-  JSON_OBJECT('icon', 'goods-o',    'label', '失物招领', 'path', '/lost-found',   'color', '#7232dd')
+  JSON_OBJECT('icon', 'service-o',  'label', 'AI 导览',   'path', '/interaction',   'color', '#526F61'),
+  JSON_OBJECT('icon', 'location-o', 'label', '景色推荐',  'path', '/pois',          'color', '#4E8A68'),
+  JSON_OBJECT('icon', 'guide-o',    'label', '游玩攻略',  'path', '/routes',       'color', '#C28C43'),
+  JSON_OBJECT('icon', 'location-o', 'label', 'AI 导航',   'path', '/navigate',     'color', '#3A6B91'),
+  JSON_OBJECT('icon', 'records',    'label', '失物招领',  'path', '/lost-found',   'color', '#7B5EA7'),
+  JSON_OBJECT('icon', 'gift-o',     'label', '特色商品',  'path', '/products',     'color', '#C45F55')
 ), '首页快捷入口（JSON 数组）')
 
 ON DUPLICATE KEY UPDATE

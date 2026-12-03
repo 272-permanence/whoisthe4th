@@ -105,7 +105,11 @@ router.get('/route', async (req: Request, res: Response, next: NextFunction) => 
 
     const key = config.amap.webServiceKey;
     if (!key) {
-      throw new HttpError(500, ErrorCodeEnum.INTERNAL_ERROR, '未配置 AMAP_WEB_SERVICE_KEY，无法规划路径');
+      throw new HttpError(
+        500,
+        ErrorCodeEnum.INTERNAL_ERROR,
+        '未配置 AMAP_WEB_SERVICE_KEY：请在高德控制台创建「Web服务」平台类型的 Key 并填入 backend/.env'
+      );
     }
 
     const url = new URL(`${AMAP_DIRECTION_BASE}/${mode}`);
@@ -122,6 +126,17 @@ router.get('/route', async (req: Request, res: Response, next: NextFunction) => 
     const payload = (await response.json()) as AmapDirectionResponse;
     if (payload.status !== '1') {
       log.WARN(`高德返回异常: ${payload.info ?? 'unknown'} (${payload.infocode ?? '-'})`);
+      // JS API / iOS / Android 类型的 Key 不能用于 Web服务 REST 接口，报错会非常含糊，这里直接点明
+      if (payload.info === 'USERKEY_PLAT_NOMATCH' || payload.infocode === '10009') {
+        throw new HttpError(
+          502,
+          ErrorCodeEnum.EXTERNAL_ERROR,
+          'AMAP_WEB_SERVICE_KEY 平台类型不匹配：当前 Key 不是「Web服务」类型，请到高德控制台创建服务平台为「Web服务」的 Key'
+        );
+      }
+      if (payload.info === 'INVALID_USER_KEY' || payload.infocode === '10001') {
+        throw new HttpError(502, ErrorCodeEnum.EXTERNAL_ERROR, 'AMAP_WEB_SERVICE_KEY 无效，请检查 backend/.env 中的 Key');
+      }
       if (payload.info === 'OVER_DIRECTION_RANGE') {
         throw new HttpError(
           400,

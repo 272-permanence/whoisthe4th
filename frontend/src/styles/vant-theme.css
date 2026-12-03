@@ -1,0 +1,45 @@
+/**
+ * @file Vant 主题覆盖（成员D）
+ * @description 将 Vant 默认蓝色主题对齐「西湖墨绿」设计规范 tokens。
+ *              只做变量覆盖，不改 tokens.css（该文件归成员C维护）。
+ * @date 2026-12-01
+ */
+:root {
+  --van-primary-color: #526F61;
+  --van-success-color: #4E8A68;
+  --van-danger-color: #C45F55;
+  --van-warning-color: #C28C43;
+
+  --van-text-color: #303A35;
+  --van-text-color-2: #7B827D;
+  --van-text-color-3: #A5AAA5;
+
+  --van-background: #F7F6F2;
+  --van-background-2: #FFFFFF;
+  --van-border-color: #E8E8E2;
+  --van-active-color: #F1F2EE;
+
+  --van-tabbar-item-active-color: #526F61;
+  --van-tabbar-item-text-color: #A5AAA5;
+  --van-tabbar-background: #FFFFFF;
+
+  --van-tabs-bottom-bar-color: #526F61;
+  --van-tab-active-text-color: #303A35;
+  --van-tabs-nav-background: transparent;
+
+  --van-dropdown-menu-title-active-text-color: #526F61;
+  --van-dropdown-menu-bar-color: #526F61;
+
+  --van-button-primary-background: #526F61;
+  --van-button-primary-border-color: #526F61;
+  --van-button-primary-color: #FFFFFF;
+
+  --van-radio-checked-icon-color: #526F61;
+  --van-checkbox-checked-icon-color: #526F61;
+  --van-switch-on-background: #526F61;
+  --van-slider-active-background: #526F61;
+  --van-loading-spinner-color: #526F61;
+  --van-picker-confirm-action-color: #526F61;
+  --van-search-content-background: #F1F2EE;
+  --van-search-background: transparent;
+}

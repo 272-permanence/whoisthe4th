@@ -1,14 +1,18 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 /**
  * @file 移动端首页（成员D · 扩展：Banner 有图用图 + 商品接 MySQL + 快捷入口导航/商品）
  * @author 第八组（成员D）
- * @date 2026-11-25
+ * @date 2026-11-25（2026-12-01 双端视觉改版）
  */
-import { ref, onMounted } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { showToast, showLoadingToast, closeToast } from 'vant';
-import { fetchHome, type HomeResponse } from '../../api/home';
-import { listProductsApi, type Product } from '../../api/product';
+import {
+  takePrefetchedHome,
+  takePrefetchedHomeProducts,
+  type HomeResponse,
+  type HomeProduct,
+} from '../../api/home';
 
 const router = useRouter();
 
@@ -17,33 +21,32 @@ const banners = ref<HomeResponse['banners']>([]);
 const quickEntries = ref<HomeResponse['quickEntries']>([]);
 const hotPois = ref<HomeResponse['hotPois']>([]);
 const recommendedRoutes = ref<HomeResponse['recommendedRoutes']>([]);
-// 商品推荐：优先用 home 聚合接口（MySQL），MySQL 没跑时独立拉 product API（SQLite，恒可用）
-const hotProducts = ref<Product[]>([]);
+// 商品推荐：与 /shop 列表同一数据源（/api/v1/home/products），保证两处内容一致
+const hotProducts = ref<HomeProduct[]>([]);
 const stats = ref<HomeResponse['stats']>({
   totalInteractions: 0,
   todayInteractions: 0,
   positiveRate: 0,
 });
 
+/** 快捷入口精简为三个核心去向（与设计确认一致） */
+const QUICK_KEEP = ['/interaction', '/lost-found', '/products'];
+const quickLinks = computed(() => quickEntries.value.filter((q) => QUICK_KEEP.includes(q.path)));
+
 async function loadHome() {
   showLoadingToast({ message: '加载中...', forbidClick: true, duration: 0 });
   try {
-    // 并行拉：home 聚合 + 商品独立接口（MySQL 挂了也不影响商品展示）
+    // 并行拉：home 聚合 + 商品列表（与商城同源）；优先复用 bootstrap 阶段的预取结果
     const [homeData, products] = await Promise.allSettled([
-      fetchHome().then((d) => {
+      takePrefetchedHome().then((d) => {
         banners.value = d.banners ?? [];
         quickEntries.value = d.quickEntries ?? [];
         hotPois.value = d.hotPois ?? [];
         recommendedRoutes.value = d.recommendedRoutes ?? [];
         stats.value = d.stats ?? stats.value;
-        // home 里有 hotProducts 就用它，没有（或 home 挂了）下面会被 product API 兜底
-        if (d.hotProducts?.length) hotProducts.value = d.hotProducts as unknown as Product[];
       }),
-      // 独立拉商品，取前 4 个做推荐位
-      listProductsApi().then((list) => {
-        if (!hotProducts.value.length) {
-          hotProducts.value = list.slice(0, 4);
-        }
+      takePrefetchedHomeProducts().then((list) => {
+        hotProducts.value = list.slice(0, 4);
       }),
     ]);
     // home 整体失败但商品 OK → 静默，用户只看到商品区块
@@ -84,71 +87,121 @@ function categoryLabel(cat: string) {
   return map[cat] ?? cat;
 }
 
+function themeLabel(theme: string) {
+  const map: Record<string, string> = {
+    history: '人文历史',
+    nature: '自然风光',
+    family: '亲子休闲',
+    food: '美食漫步',
+    general: '综合线路',
+  };
+  return map[theme] ?? theme;
+}
+
+/** Banner 背景：有图用图，无图用色块/渐变 */
+function slideStyle(b: HomeResponse['banners'][number]) {
+  return b.image
+    ? { backgroundImage: `url(${b.image})`, backgroundSize: 'cover', backgroundPosition: 'center' }
+    : { background: b.color || 'linear-gradient(135deg, #3F564B 0%, #6E8A7B 55%, #A9BDB0 100%)' };
+}
+
 onMounted(loadHome);
 </script>
 
 <template>
   <div class="home-page">
-    <!-- Banner（有图用图，无图用渐变兜底） -->
-    <van-swipe v-if="banners.length" class="home-banner" :autoplay="3000" show-indicator>
-      <van-swipe-item v-for="b in banners" :key="b.id">
-        <div
-          v-if="b.image"
-          class="banner-card banner-card--img"
-          :style="{ backgroundImage: `url(${b.image})` }"
-        >
-          <h2>{{ b.title }}</h2>
-        </div>
-        <div
-          v-else
-          class="banner-card banner-card--color"
-          :style="{ background: b.color || 'linear-gradient(135deg, #526F61, #8AA094)' }"
-        >
-          <h2>{{ b.title }}</h2>
-        </div>
-      </van-swipe-item>
-    </van-swipe>
-
-    <!-- 运营统计条 -->
-    <van-cell-group inset class="stats-bar">
-      <div class="stats-item">
-        <div class="stats-num">{{ stats.totalInteractions }}</div>
-        <div class="stats-label">累计交互</div>
-      </div>
-      <div class="stats-divider" />
-      <div class="stats-item">
-        <div class="stats-num">{{ stats.todayInteractions }}</div>
-        <div class="stats-label">今日人次</div>
-      </div>
-      <div class="stats-divider" />
-      <div class="stats-item">
-        <div class="stats-num">{{ (stats.positiveRate * 100).toFixed(0) }}%</div>
-        <div class="stats-label">好评率</div>
-      </div>
-    </van-cell-group>
-
-    <!-- 快捷入口网格（6 个：AI导览/景色/攻略/导航/失物招领/商品） -->
-    <van-grid column-num="6" :border="false" class="quick-grid">
-      <van-grid-item
-        v-for="q in quickEntries"
-        :key="q.path"
-        @click="go(q.path)"
+    <!-- Hero：Banner 作背景轮播 + 主文案 + 实时统计 -->
+    <section class="home-hero">
+      <van-swipe
+        v-if="banners.length"
+        class="home-hero__bg"
+        :autoplay="4000"
+        :duration="600"
+        show-indicator
       >
-        <template #icon>
-          <van-icon :name="q.icon" :color="q.color" size="26" />
-        </template>
-        <template #text>{{ q.label }}</template>
-      </van-grid-item>
-    </van-grid>
+        <van-swipe-item v-for="b in banners" :key="b.id">
+          <div class="home-hero__slide" :style="slideStyle(b)" />
+        </van-swipe-item>
+      </van-swipe>
+      <div v-else class="home-hero__slide home-hero__slide--fallback" />
+      <div class="home-hero__scrim" />
 
-    <!-- 商品推荐（接 MySQL 商品 + 点击进详情） -->
-    <van-cell-group inset class="section">
-      <van-cell title="特色商品" is-link @click="router.push('/products')">
-        <template #right-icon><span class="section-more">更多 ›</span></template>
-      </van-cell>
-      <div v-if="hotProducts.length" class="product-grid">
+      <div class="home-hero__content">
+        <p class="home-hero__kicker">WEST LAKE · AI DIGITAL GUIDE</p>
+        <h1 class="home-hero__title">一步一景，<br />让数字人陪你逛西湖</h1>
+        <p class="home-hero__sub">
+          语音问答、路线推荐、失物招领、特色商品 —— 一个页面搞定游园所需。
+        </p>
+        <div class="home-hero__actions">
+          <button class="hero-btn hero-btn--solid" type="button" @click="router.push('/interaction')">
+            开始 AI 导览
+          </button>
+        </div>
+        <div class="home-hero__stats">
+          <div class="hero-stat">
+            <strong>{{ stats.totalInteractions }}</strong>
+            <span>累计交互</span>
+          </div>
+          <div class="hero-stat">
+            <strong>{{ stats.todayInteractions }}</strong>
+            <span>今日人次</span>
+          </div>
+          <div class="hero-stat">
+            <strong>{{ (stats.positiveRate * 100).toFixed(0) }}%</strong>
+            <span>好评率</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 快捷入口（加载中用同尺寸骨架占位，避免异步数据到达后撑开布局导致 CLS） -->
+    <section v-if="loading || quickLinks.length" class="quick-grid">
+      <template v-if="loading">
+        <span v-for="n in 3" :key="`qsk-${n}`" class="quick-item quick-item--skeleton">
+          <span class="quick-item__icon skeleton" />
+          <span class="quick-item__label skeleton skeleton-line" />
+        </span>
+      </template>
+      <template v-else>
+        <button
+          v-for="q in quickLinks"
+          :key="q.path"
+          type="button"
+          class="quick-item"
+          @click="go(q.path)"
+        >
+          <span class="quick-item__icon" :style="{ color: q.color || 'var(--color-primary)' }">
+            <van-icon :name="q.icon" />
+          </span>
+          <span class="quick-item__label">{{ q.label }}</span>
+        </button>
+      </template>
+    </section>
+
+    <!-- 商品推荐 -->
+    <section class="home-section">
+      <header class="home-section__head">
+        <div>
+          <h2>特色商品</h2>
+          <p>把西湖风物带回家</p>
+        </div>
+        <button class="section-more" type="button" @click="router.push('/products')">
+          全部商品 ›
+        </button>
+      </header>
+      <!-- 加载中渲染与终态同尺寸骨架，避免区块高度跳变 -->
+      <div v-if="loading" class="product-grid">
+        <div v-for="n in 4" :key="`psk-${n}`" class="product-card">
+          <div class="product-img skeleton" />
+          <div class="product-body">
+            <span class="skeleton skeleton-line" />
+            <span class="skeleton skeleton-line" />
+          </div>
+        </div>
+      </div>
+      <div v-else-if="hotProducts.length" class="product-grid">
         <div
-          v-for="p in hotProducts"
+          v-for="p in hotProducts.slice(0, 4)"
           :key="p.id"
           class="product-card"
           @click="goProduct(p.id)"
@@ -157,121 +210,349 @@ onMounted(loadHome);
             <img v-if="p.image_url" :src="p.image_url" :alt="p.name" loading="lazy" />
             <span v-else>🎁</span>
           </div>
-          <div class="product-name">{{ p.name }}</div>
-          <div class="product-bottom">
-            <div class="product-price">¥{{ p.price.toFixed(2) }}</div>
-            <span class="product-like" v-if="p.like_count">❤️ {{ p.like_count }}</span>
+          <div class="product-body">
+            <div class="product-name">{{ p.name }}</div>
+            <div class="product-bottom">
+              <div class="product-price">¥{{ Number(p.price).toFixed(2) }}</div>
+              <span v-if="p.like_count" class="product-like">❤️ {{ p.like_count }}</span>
+            </div>
           </div>
         </div>
       </div>
-      <van-empty v-else description="暂无商品" />
-    </van-cell-group>
+      <p v-else class="section-empty">暂无商品，稍后再来看看</p>
+    </section>
 
-    <!-- 推荐路线 -->
-    <van-cell-group inset class="section" v-if="recommendedRoutes.length">
-      <van-cell title="推荐路线" is-link @click="router.push('/routes')">
-        <template #right-icon><span class="section-more">更多 ›</span></template>
-      </van-cell>
-      <van-cell
-        v-for="r in recommendedRoutes"
-        :key="r.id"
-        :title="r.name"
-        :label="`${r.theme} · 约${r.estimated_minutes}分钟`"
-        is-link
-        @click="router.push(`/routes/${r.id}`)"
-      />
-    </van-cell-group>
+    <!-- 双栏：推荐路线 / 热门景点 -->
+    <div class="home-columns">
+      <section v-if="recommendedRoutes.length" class="home-section">
+        <header class="home-section__head">
+          <div>
+            <h2>推荐路线</h2>
+            <p>精选主题线路，跟着走就行</p>
+          </div>
+          <button class="section-more" type="button" @click="router.push('/routes')">
+            全部攻略 ›
+          </button>
+        </header>
+        <div class="route-list">
+          <button
+            v-for="(r, idx) in recommendedRoutes.slice(0, 4)"
+            :key="r.id"
+            type="button"
+            class="route-item"
+            @click="router.push(`/routes/${r.id}`)"
+          >
+            <span class="route-item__seq">{{ String(idx + 1).padStart(2, '0') }}</span>
+            <span class="route-item__body">
+              <span class="route-item__name">{{ r.name }}</span>
+              <span class="route-item__meta">{{ themeLabel(r.theme) }} · 约 {{ r.estimated_minutes }} 分钟</span>
+            </span>
+            <van-icon name="arrow" class="route-item__arrow" />
+          </button>
+        </div>
+      </section>
 
-    <!-- 热门景点 -->
-    <van-cell-group inset class="section" v-if="hotPois.length">
-      <van-cell title="热门景点" is-link @click="router.push('/pois')">
-        <template #right-icon><span class="section-more">更多 ›</span></template>
-      </van-cell>
-      <van-cell
-        v-for="poi in hotPois"
-        :key="poi.id"
-        :title="poi.name"
-        :label="categoryLabel(poi.category)"
-        is-link
-        @click="router.push('/pois')"
-      />
-    </van-cell-group>
+      <section v-if="hotPois.length" class="home-section">
+        <header class="home-section__head">
+          <div>
+            <h2>热门景点</h2>
+            <p>游客打卡最多的西湖地标</p>
+          </div>
+          <button class="section-more" type="button" @click="router.push('/pois')">
+            景点导览 ›
+          </button>
+        </header>
+        <div class="poi-list">
+          <button
+            v-for="poi in hotPois"
+            :key="poi.id"
+            type="button"
+            class="poi-item"
+            @click="router.push('/pois')"
+          >
+            <span class="poi-item__dot" />
+            <span class="poi-item__name">{{ poi.name }}</span>
+            <span class="poi-item__cat">{{ categoryLabel(poi.category) }}</span>
+            <van-icon name="arrow" class="poi-item__arrow" />
+          </button>
+        </div>
+      </section>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.home-page { padding-bottom: 20px; }
+.home-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 12px 12px 12px;
+}
 
-.home-banner { height: 180px; }
-.banner-card {
+/* ============ Hero ============ */
+.home-hero {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  min-height: 300px;
+  color: #fff;
+}
+
+.home-hero__bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
   height: 100%;
+}
+.home-hero__bg :deep(.van-swipe__indicators) {
+  left: auto;
+  right: 20px;
+  bottom: 16px;
+}
+.home-hero__bg :deep(.van-swipe__indicator) {
+  background: rgba(255, 255, 255, 0.55);
+  opacity: 1;
+}
+.home-hero__bg :deep(.van-swipe__indicator--active) {
+  background: #fff;
+}
+
+.home-hero__slide {
+  width: 100%;
+  height: 100%;
+  background-size: cover;
+  background-position: center;
+}
+.home-hero__slide--fallback {
+  background:
+    radial-gradient(circle at 82% 18%, rgba(255, 255, 255, 0.18) 0%, transparent 42%),
+    radial-gradient(circle at 12% 92%, rgba(201, 214, 205, 0.25) 0%, transparent 46%),
+    linear-gradient(135deg, #3F564B 0%, #5C7A6B 55%, #8FA898 100%);
+}
+
+.home-hero__scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(28, 40, 34, 0.82) 0%, rgba(28, 40, 34, 0.55) 55%, rgba(28, 40, 34, 0.18) 100%);
+}
+
+.home-hero__content {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: 560px;
+  padding: 36px 28px 28px;
+}
+
+.home-hero__kicker {
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: 2.4px;
+  color: rgba(255, 255, 255, 0.75);
+}
+
+.home-hero__title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 32px;
+  line-height: 1.35;
+  font-weight: 600;
+}
+
+.home-hero__sub {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.7;
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.home-hero__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.hero-btn {
+  height: 40px;
+  padding: 0 22px;
+  border-radius: var(--radius-full);
+  border: 1px solid transparent;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.hero-btn--solid {
+  background: #fff;
+  color: var(--color-primary);
+}
+.hero-btn--solid:hover {
+  background: var(--color-primary-soft);
+}
+
+.home-hero__stats {
+  display: flex;
+  gap: 28px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.22);
+  width: 100%;
+}
+.hero-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.hero-stat strong {
+  font-size: 20px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.hero-stat span {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+/* ============ 快捷入口 ============ */
+.quick-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  padding: 16px 12px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.quick-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 2px;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+  transition: background 0.15s;
+}
+.quick-item:hover {
+  background: var(--color-bg);
+}
+
+.quick-item__icon {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #fff;
-  background-size: cover;
-  background-position: center;
-  position: relative;
-}
-.banner-card--img::after {
-  content: '';
-  position: absolute; inset: 0;
-  background: linear-gradient(180deg, transparent 40%, rgba(0,0,0,0.45) 100%);
-}
-.banner-card h2 {
-  font-size: 20px;
-  font-weight: 600;
-  text-shadow: 0 2px 6px rgba(0,0,0,0.4);
-  position: relative;
-  z-index: 1;
-  padding: 0 16px;
-  text-align: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--color-primary-soft);
+  font-size: 22px;
 }
 
-.stats-bar {
-  margin-top: 8px;
+.quick-item__label {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-text);
+  white-space: nowrap;
+}
+
+/* ============ 区块通用 ============ */
+.home-section {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 18px;
+}
+
+.home-section__head {
   display: flex;
-  align-items: center;
-  padding: 12px 0;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
 }
-.stats-item { flex: 1; text-align: center; }
-.stats-num { font-size: 20px; font-weight: 700; color: var(--color-primary, #526F61); }
-.stats-label { font-size: 12px; color: var(--color-text-2, #7B827D); margin-top: 2px; }
-.stats-divider { width: 1px; height: 28px; background: var(--color-border, #E8E8E2); }
-
-.quick-grid { margin-top: 8px; background: #fff; }
-
-.section { margin-top: 12px; }
-
-.product-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-  padding: 0 12px 12px;
+.home-section__head h2 {
+  margin: 0 0 2px;
+  font-family: var(--font-serif);
+  font-size: 19px;
+  font-weight: 600;
+  color: var(--color-text);
 }
-.product-card {
-  background: #fff;
-  border-radius: 8px;
-  overflow: hidden;
-  border: 1px solid var(--color-border, #E8E8E2);
+.home-section__head p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--color-text-2);
+}
+
+.section-more {
+  flex-shrink: 0;
+  padding: 4px 2px;
+  background: none;
+  border: none;
+  font-size: 13px;
+  color: var(--color-primary);
   cursor: pointer;
 }
+.section-more:hover {
+  color: var(--color-primary-hover);
+}
+
+.section-empty {
+  margin: 0;
+  padding: 28px 0;
+  text-align: center;
+  font-size: 13px;
+  color: var(--color-text-3);
+}
+
+/* ============ 商品 ============ */
+.product-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+}
+
+.product-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+.product-card:hover {
+  border-color: var(--color-primary);
+}
+
 .product-img {
   width: 100%;
-  aspect-ratio: 1 / 1;
+  aspect-ratio: 4 / 3;
   background: #F0EFEA;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 30px;
+  font-size: 34px;
   overflow: hidden;
 }
-.product-img img { width: 100%; height: 100%; object-fit: cover; }
+.product-img img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.product-body {
+  padding: 10px 12px 12px;
+}
 .product-name {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
-  color: var(--color-text, #303A35);
-  padding: 6px 8px 2px;
+  color: var(--color-text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -280,10 +561,210 @@ onMounted(loadHome);
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 0 8px 8px;
+  margin-top: 6px;
 }
-.product-price { font-size: 14px; font-weight: 700; color: var(--color-danger, #C45F55); }
-.product-like { font-size: 11px; color: var(--color-text-2, #7B827D); }
+.product-price {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--color-danger);
+}
+.product-like {
+  font-size: 11px;
+  color: var(--color-text-2);
+}
 
-.section-more { color: var(--color-text-2, #7B827D); font-size: 13px; }
+/* ============ 加载骨架（与终态同尺寸，防止 CLS） ============ */
+.skeleton {
+  background: linear-gradient(90deg, #efeeea 25%, #f7f6f2 37%, #efeeea 63%);
+  background-size: 400% 100%;
+  animation: skeleton-shimmer 1.4s ease infinite;
+}
+@keyframes skeleton-shimmer {
+  0% { background-position: 100% 50%; }
+  100% { background-position: 0 50%; }
+}
+
+.skeleton-line {
+  border-radius: 4px;
+}
+
+/* 快捷入口骨架：与真实项同结构（44px 圆 + 16px 文字行），行高已在上方固定 */
+.quick-item--skeleton {
+  pointer-events: none;
+}
+.quick-item--skeleton .skeleton-line {
+  width: 44px;
+  height: 16px;
+}
+
+/* 商品骨架：名称行 ~18px + 价格行 ~21px，与 product-body 实际排版一致 */
+.product-card .product-body .skeleton-line {
+  display: block;
+  width: 72%;
+  height: 18px;
+}
+.product-card .product-body .skeleton-line + .skeleton-line {
+  width: 42%;
+  height: 21px;
+  margin-top: 6px;
+}
+
+/* ============ 双栏区域 ============ */
+.home-columns {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+}
+
+.route-list,
+.poi-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.route-item,
+.poi-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 4px;
+  background: none;
+  border: none;
+  border-top: 1px solid var(--color-border);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.route-item:first-child,
+.poi-item:first-child {
+  border-top: none;
+}
+.route-item:hover,
+.poi-item:hover {
+  background: var(--color-bg);
+}
+
+.route-item__seq {
+  flex-shrink: 0;
+  font-family: var(--font-serif);
+  font-size: 18px;
+  color: var(--color-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.route-item__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.route-item__name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.route-item__meta {
+  font-size: 12px;
+  color: var(--color-text-2);
+}
+.route-item__arrow,
+.poi-item__arrow {
+  color: var(--color-text-3);
+  flex-shrink: 0;
+}
+
+.poi-item__dot {
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-primary);
+}
+.poi-item__name {
+  flex: 1;
+  font-size: 14px;
+  color: var(--color-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.poi-item__cat {
+  flex-shrink: 0;
+  padding: 2px 10px;
+  border-radius: var(--radius-full);
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  font-size: 11px;
+}
+
+/* ============ 桌面 ============ */
+@media (min-width: 960px) {
+  .home-page {
+    gap: 20px;
+    padding: 0;
+  }
+
+  .home-hero {
+    min-height: 400px;
+  }
+
+  .home-hero__content {
+    padding: 64px 56px 40px;
+    gap: 12px;
+  }
+
+  .home-hero__title {
+    font-size: 44px;
+  }
+
+  .home-hero__sub {
+    font-size: 15px;
+  }
+
+  .quick-grid {
+    grid-template-columns: repeat(3, 1fr);
+    padding: 18px 24px;
+  }
+  .quick-item {
+    flex-direction: row;
+    justify-content: center;
+    gap: 10px;
+    padding: 8px;
+  }
+  .quick-item__label {
+    font-size: 13.5px;
+  }
+
+  .home-section {
+    padding: 24px;
+  }
+
+  .product-grid {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .product-img {
+    aspect-ratio: 1 / 1;
+  }
+
+  .home-columns {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 959.98px) {
+  .home-hero__title {
+    font-size: 26px;
+  }
+  .home-hero__content {
+    padding: 30px 20px 22px;
+  }
+  .home-hero__stats {
+    gap: 20px;
+  }
+}
 </style>

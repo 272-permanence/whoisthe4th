@@ -31,13 +31,14 @@ CREATE TABLE IF NOT EXISTS product (
 
 
 -- =============== 示例商品种子数据（首次启动灌入） ===============
+-- 商品图片为前端本地静态资源（frontend/public/images/products/），避免依赖外部图床
 INSERT IGNORE INTO product (id, name, description, price, stock, category, image_url, like_count, favorite_count, sales) VALUES
-  (1, '西湖龙井茶叶礼盒', '特级明前龙井 100g 礼盒装，适合伴手礼', 388.00, 200, '特产', 'https://trae-api-cn.mchost.guru/api/ide/v1/text_to_image?prompt=西湖龙井茶叶礼盒 传统风格 简洁素雅&image_size=square_hd', 42, 18, 76),
-  (2, '王星记扇子', '杭州老字号王星记真丝手绘折扇', 128.00, 500, '纪念品', 'https://trae-api-cn.mchost.guru/api/ide/v1/text_to_image?prompt=王星记扇子 杭州特产 真丝手绘折扇 精致&image_size=square_hd', 23, 11, 132),
-  (3, '西湖绸伞', '杭州特色丝绸伞，西湖十景图案', 218.00, 150, '纪念品', 'https://trae-api-cn.mchost.guru/api/ide/v1/text_to_image?prompt=西湖绸伞 杭州 中国风 江南&image_size=square_hd', 31, 15, 58),
-  (4, '张小泉剪刀套装', '百年老字号张小泉家用剪刀四件套', 99.00, 800, '日用品', 'https://trae-api-cn.mchost.guru/api/ide/v1/text_to_image?prompt=张小泉剪刀 老字号 金属质感 精美包装&image_size=square_hd', 17, 6, 201),
-  (5, '龙井茶糕', '龙井绿茶风味传统糕点，伴手礼首选', 58.00, 300, '食品', 'https://trae-api-cn.mchost.guru/api/ide/v1/text_to_image?prompt=龙井茶糕 绿色 传统糕点 精致&image_size=square_hd', 28, 9, 155),
-  (6, '西湖十景明信片', '手绘版西湖十景明信片套装 10张', 38.00, 1000, '文创', 'https://trae-api-cn.mchost.guru/api/ide/v1/text_to_image?prompt=西湖十景明信片 手绘 文艺 清新&image_size=square_hd', 15, 4, 312);
+  (1, '西湖龙井茶叶礼盒', '特级明前龙井 100g 礼盒装，适合伴手礼', 388.00, 200, '特产', '/images/products/longjing-tea.png', 42, 18, 76),
+  (2, '王星记扇子', '杭州老字号王星记真丝手绘折扇', 128.00, 500, '纪念品', '/images/products/wangxingji-fan.png', 23, 11, 132),
+  (3, '西湖绸伞', '杭州特色丝绸伞，西湖十景图案', 218.00, 150, '纪念品', '/images/products/silk-umbrella.png', 31, 15, 58),
+  (4, '张小泉剪刀套装', '百年老字号张小泉家用剪刀四件套', 99.00, 800, '日用品', '/images/products/scissors-set.png', 17, 6, 201),
+  (5, '龙井茶糕', '龙井绿茶风味传统糕点，伴手礼首选', 58.00, 300, '食品', '/images/products/tea-cake.png', 28, 9, 155),
+  (6, '西湖十景明信片', '手绘版西湖十景明信片套装 10张', 38.00, 1000, '文创', '/images/products/postcards.png', 15, 4, 312);
 
 -- =============== 商品点赞/收藏记录表（防止重复点赞，支持取消） ===============
 CREATE TABLE IF NOT EXISTS product_like (
