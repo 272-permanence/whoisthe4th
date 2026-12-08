@@ -16,6 +16,10 @@ const BUSINESS_MAPPING = {
     // 深分页上限：默认 10000，这里放开到 2000 万
     max_result_window: 20000000,
     analysis: {
+      filter: {
+        // cjk_bigram 默认只输出 bigram，打开 unigram 后单字也能被检索（如“断桥残雪”搜“雪”）
+        cjk_unigram: { type: 'cjk_bigram', output_unigrams: true }
+      },
       tokenizer: {
         edge_tokenizer: {
           type: 'edge_ngram',
@@ -25,10 +29,11 @@ const BUSINESS_MAPPING = {
       },
       analyzer: {
         // 中文二元切分：无需 IK 插件即可获得可用的中文检索效果
+        // output_unigrams=true 让单字也进索引，否则「雪」「睡」这类词尾单字无法命中
         cjk_text: {
           type: 'custom',
           tokenizer: 'standard',
-          filter: ['cjk_width', 'lowercase', 'cjk_bigram']
+          filter: ['cjk_width', 'lowercase', 'cjk_unigram']
         },
         // 前缀索引：用于“搜索联想”
         prefix_text: {
