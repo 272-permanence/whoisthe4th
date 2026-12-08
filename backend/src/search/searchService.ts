@@ -16,8 +16,8 @@ import {
 } from './esClient.js';
 import { correctTypos, expandSemantic, stripStopPhrases } from './lexicon.js';
 
-/** 搜索模式 */
-export type SearchMode = 'fulltext' | 'semantic' | 'fuzzy';
+/** 搜索模式：smart 为默认智能检索（纠错+语义+模糊一体） */
+export type SearchMode = 'smart' | 'fulltext' | 'semantic' | 'fuzzy';
 
 /** 业务搜索范围：商品 / 景点 / 失物招领；不传则三库全搜 */
 export type SearchKind = 'product' | 'poi' | 'lost';
@@ -284,6 +284,99 @@ export async function suggest(q: string, limit = 8, kind?: string): Promise<stri
     return Array.from(new Set(fallback.hits.hits.map((hit) => String(hit._source.title ?? '')).filter(Boolean))).slice(0, limit);
   }
   return Array.from(new Set(fromSuggest)).slice(0, limit);
+}
+
+/**
+ * 智能检索（默认模式）：一次请求内自动完成
+ *   1) 错别字纠正（显式词典 + ES fuzziness）
+ *   2) 语义扩展（口语意图 → 扩展词加权）
+ *   3) 前缀/短语补全兜底，无结果时给出“你是不是想搜”
+ * 前端只需一个输入框，不需要让用户选模式。
+ */
+export async function smartSearch(params: {
+  q: string;
+  category?: string;
+  page?: number;
+  size?: number;
+  kind?: string;
+}): Promise<SearchResult> {
+  const page = Math.max(1, params.page ?? 1);
+  const size = Math.min(50, Math.max(1, params.size ?? 10));
+  const original = params.q.trim();
+  const { corrected, fixes } = correctTypos(original);
+  const { labels, terms, residual } = expandSemantic(corrected);
+  const filter = params.category ? [{ term: { category: params.category } }] : [];
+  const index = resolveIndices(params.kind).join(',');
+
+  // 原词（自动模糊）与纠错词双通道，保证错别字也能命中
+  const should: Array<Record<string, unknown>> = [
+    {
+      multi_match: {
+        query: corrected,
+        fields: ['title^4', 'title.fuzzy^2', 'summary^1.5', 'description', 'category.text^1.2'],
+        operator: 'or',
+        fuzziness: 'AUTO',
+        minimum_should_match: '60%',
+        boost: 3
+      }
+    }
+  ];
+  const stripped = stripStopPhrases(original);
+  if (stripped && stripped !== corrected) {
+    should.push({
+      multi_match: { query: stripped, fields: ['title^3', 'summary^1.5', 'description'], operator: 'or', boost: 2 }
+    });
+  }
+  if (residual) {
+    should.push({
+      multi_match: { query: residual, fields: ['title^4', 'summary^2', 'city^2'], operator: 'or', boost: 2 }
+    });
+  }
+  for (const item of terms) {
+    should.push({
+      multi_match: { query: item.term, fields: ['title^2', 'summary', 'category.text^2', 'tags'], boost: item.boost }
+    });
+  }
+  should.push({ match_phrase_prefix: { 'title.prefix': corrected } });
+
+  let response = await es<EsSearchResponse>('GET', `/${index}/_search`, {
+    from: (page - 1) * size,
+    size,
+    track_total_hits: true,
+    query: { bool: { should, minimum_should_match: 1, filter } },
+    highlight: HIGHLIGHT
+  });
+  let total = typeof response.hits.total === 'number' ? response.hits.total : response.hits.total.value;
+
+  // 仍然无结果：用联想词兜底重搜一次
+  let didYouMean: string | undefined;
+  if (total === 0) {
+    const guesses = await suggest(corrected, 1, params.kind).catch(() => []);
+    if (guesses.length > 0 && guesses[0] !== corrected) {
+      didYouMean = guesses[0];
+      response = await es<EsSearchResponse>('GET', `/${index}/_search`, {
+        from: 0,
+        size,
+        track_total_hits: true,
+        query: { bool: { should, minimum_should_match: 1, filter } },
+        highlight: HIGHLIGHT
+      }).catch(() => response);
+      total = typeof response.hits.total === 'number' ? response.hits.total : response.hits.total.value;
+    }
+  }
+
+  return {
+    total,
+    took: response.took,
+    page,
+    size,
+    mode: 'smart',
+    intents: labels,
+    expanded: terms.map((item) => item.term),
+    fixes,
+    didYouMean,
+    hits: mapHits(response.hits.hits)
+  };
 }
 
 /**

@@ -15,7 +15,7 @@ import { requireAuth, requireRole } from '../middleware/auth.js';
 import { seedStatus, startSeedInBackground } from './bigData.js';
 import { ES_ENABLED, ES_INDEX, ES_BIG_INDEX, ES_POI_INDEX, ES_LOST_INDEX, esHealth, type EsError } from './esClient.js';
 import { ensureIndices, ensureResultWindow } from './schema.js';
-import { deepPage, fuzzySearch, fullTextSearch, indexStats, semanticSearch, suggest } from './searchService.js';
+import { deepPage, fuzzySearch, fullTextSearch, indexStats, semanticSearch, smartSearch, suggest } from './searchService.js';
 import { fullReindex, startSyncWorker, syncPendingChanges, syncStatus } from './sync.js';
 
 const router = Router();
@@ -44,7 +44,9 @@ router.get('/', async (req: Request, res: Response) => {
     res.status(400).json({ code: 400, message: '缺少查询词 q' });
     return;
   }
-  const mode = req.query.mode === 'semantic' || req.query.mode === 'fuzzy' ? req.query.mode : 'fulltext';
+  // 默认 smart：一次请求内自动纠错 + 语义扩展 + 模糊匹配，前端无需暴露模式选择
+  const modeRaw = String(req.query.mode || 'smart');
+  const mode = ['smart', 'fulltext', 'semantic', 'fuzzy'].includes(modeRaw) ? modeRaw : 'smart';
   const category = typeof req.query.category === 'string' && req.query.category ? req.query.category : undefined;
   const kind = ['product', 'poi', 'lost'].includes(String(req.query.kind)) ? String(req.query.kind) : undefined;
   const page = Number(req.query.page || 1);
@@ -52,11 +54,13 @@ router.get('/', async (req: Request, res: Response) => {
   try {
     const params = { q, category, page, size, kind };
     const data =
-      mode === 'semantic'
-        ? await semanticSearch(params)
-        : mode === 'fuzzy'
-          ? await fuzzySearch(params)
-          : await fullTextSearch(params);
+      mode === 'fulltext'
+        ? await fullTextSearch(params)
+        : mode === 'semantic'
+          ? await semanticSearch(params)
+          : mode === 'fuzzy'
+            ? await fuzzySearch(params)
+            : await smartSearch(params);
     res.json({ code: 0, message: 'ok', data });
   } catch (error) {
     fail(res, error);

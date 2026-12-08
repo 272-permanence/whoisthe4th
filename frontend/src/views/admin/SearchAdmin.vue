@@ -3,7 +3,7 @@
   @author 第八组（成员C）
   @date 2026-12-08
   @description ES 索引/同步状态、重建与增量同步、千万级深分页（from+size vs search_after）演示、
-               全文检索调试（全文/语义/纠错 + 业务类型过滤 + 高亮结果）
+               智能检索调试（关键词 + 业务类型过滤 + 高亮 / 纠错 / 意图结果）
 -->
 <template>
   <div class="search-admin">
@@ -151,7 +151,7 @@
     <!-- 检索调试 -->
     <section class="panel">
       <div class="panel-head">
-        <h2>全文检索调试</h2>
+        <h2>智能检索调试</h2>
       </div>
       <div class="form-row">
         <label class="grow">
@@ -171,14 +171,6 @@
             <option value="product">商品</option>
             <option value="poi">景点</option>
             <option value="lost">失物招领</option>
-          </select>
-        </label>
-        <label>
-          模式
-          <select v-model="debugMode" class="select-input">
-            <option value="fulltext">全文</option>
-            <option value="semantic">语义</option>
-            <option value="fuzzy">纠错</option>
           </select>
         </label>
         <button class="primary-btn" :disabled="debugLoading" @click="runSearch">检索</button>
@@ -225,7 +217,6 @@ import {
   type DeepPageResult,
   type SearchHealth,
   type SearchKind,
-  type SearchMode,
   type SearchResult,
 } from '../../api/search';
 
@@ -257,7 +248,6 @@ const deepError = ref('');
 /** 检索调试 */
 const q = ref('');
 const debugKind = ref<SearchKind | ''>('');
-const debugMode = ref<SearchMode>('fulltext');
 const debugResult = ref<SearchResult | null>(null);
 const debugLoading = ref(false);
 const debugError = ref('');
@@ -332,7 +322,6 @@ async function runSearch() {
   try {
     debugResult.value = await searchApi({
       q: keyword,
-      mode: debugMode.value,
       kind: debugKind.value || undefined,
       size: 5,
     });

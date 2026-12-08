@@ -10,7 +10,7 @@ import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
 import { useRouter } from 'vue-router';
 import { showToast, showConfirmDialog } from 'vant';
 import { getLostFoundList, updateLostFoundStatus, deleteLostFound, type LostFoundItem } from '../../api';
-import ModuleSearch from '../../components/ModuleSearch.vue';
+import { safeHighlight, searchApi, type SearchHit, type SearchResult } from '../../api/search';
 
 const router = useRouter();
 
@@ -57,6 +57,11 @@ function toggleMenu(kind: 'category' | 'status') {
 function selectFilter(kind: 'category' | 'status', value: string) {
   filters.value[kind] = value;
   openMenu.value = '';
+  if (esResult.value) {
+    // 搜索态：分类可叠加到检索请求，状态按已返回结果本地过滤
+    if (kind === 'category') void doSearch();
+    return;
+  }
   loadList(true);
 }
 
@@ -76,6 +81,17 @@ const finished = ref(false);
 const showSearch = ref(false);
 const searchKeyword = ref('');
 const searchInputRef = ref<HTMLInputElement | null>(null);
+
+/** 智能检索结果（null 表示非搜索态，列表仍走 /lost-found 原接口） */
+const esResult = ref<SearchResult | null>(null);
+/** 搜索态按 id 匹配卡片用的基础数据（一次取较多条） */
+const searchBase = ref<LostFoundItem[]>([]);
+const searchLoading = ref(false);
+
+/** 清空关键词时自动退出搜索态 */
+watch(searchKeyword, (value) => {
+  if (!value.trim() && esResult.value) resetSearch();
+});
 
 /** 打开搜索面板时自动聚焦输入框 */
 watch(showSearch, (open) => {
@@ -132,19 +148,95 @@ async function loadList(reset = false) {
   }
 }
 
-// 类型切换
+// 类型切换：搜索态按已返回结果本地过滤，否则走原接口
 function onTypeChange(type: string | number) {
   const t = (type as string) || '';
   activeType.value = (t === 'lost' || t === 'found' ? t : '') as '' | 'lost' | 'found';
+  if (!esResult.value) loadList(true);
+}
+
+// 搜索：走 ES 智能检索（kind=lost），结果仍用原有卡片渲染
+async function doSearch() {
+  const q = searchKeyword.value.trim();
+  showSearch.value = false;
+  if (!q) {
+    resetSearch();
+    return;
+  }
+  searchLoading.value = true;
+  try {
+    const [result, base] = await Promise.all([
+      searchApi({ q, kind: 'lost', size: 50, category: filters.value.category || undefined }),
+      getLostFoundList({ page: 1, size: 50, category: filters.value.category || undefined }),
+    ]);
+    esResult.value = result;
+    searchBase.value = base.list;
+  } catch (err: unknown) {
+    esResult.value = null;
+    showToast(err instanceof Error ? err.message : '搜索失败');
+  } finally {
+    searchLoading.value = false;
+  }
+}
+
+/** 退出搜索态，恢复原接口列表 */
+function resetSearch() {
+  if (!esResult.value) return;
+  esResult.value = null;
+  searchBase.value = [];
+  filters.value.keyword = '';
   loadList(true);
 }
 
-// 搜索
-function doSearch() {
-  filters.value.keyword = searchKeyword.value;
-  showSearch.value = false;
+/** 上拉加载：搜索态下不再翻页 */
+function onLoadMore() {
+  if (esResult.value) return;
+  loadList();
+}
+
+/** 下拉刷新：搜索态下不重新请求原列表 */
+function onRefresh() {
+  if (esResult.value) {
+    refreshing.value = false;
+    return;
+  }
   loadList(true);
 }
+
+/** 卡片渲染行：搜索态附带高亮片段 */
+interface LostFoundRow {
+  item: LostFoundItem;
+  highlight: SearchHit['highlight'] | null;
+}
+
+/** 搜索态按 ES 顺序匹配基础数据，并叠加类型 / 状态筛选；非搜索态用原列表 */
+const displayRows = computed<LostFoundRow[]>(() => {
+  const result = esResult.value;
+  if (!result) return list.value.map((item) => ({ item, highlight: null }));
+  const map = new Map(searchBase.value.map((item) => [item.id, item]));
+  const rows: LostFoundRow[] = [];
+  result.hits.forEach((hit) => {
+    const item = map.get(hit.id);
+    if (!item) return;
+    if (activeType.value && item.type !== activeType.value) return;
+    if (filters.value.status && item.status !== filters.value.status) return;
+    rows.push({ item, highlight: hit.highlight ?? null });
+  });
+  return rows;
+});
+
+/** 搜索态提示：总数 + 纠错 + 意图 + 猜你想搜 */
+const searchTip = computed(() => {
+  const result = esResult.value;
+  if (!result) return '';
+  const parts = [`共 ${result.total} 条`];
+  if (result.fixes?.length) {
+    parts.push(`已纠正 ${result.fixes.map((fix) => `${fix.from} → ${fix.to}`).join('、')}`);
+  }
+  if (result.intents?.length) parts.push(`意图：${result.intents.join('、')}`);
+  if (result.didYouMean) parts.push(`你是不是想搜：${result.didYouMean}`);
+  return parts.join(' · ');
+});
 
 // 发布 → 跳转
 function goPublish() {
@@ -212,9 +304,6 @@ onBeforeUnmount(() => {
       </div>
       <button class="head-publish" type="button" @click="goPublish">＋ 发布信息</button>
     </header>
-
-    <!-- 模块搜索（ES：全文 / 语义 / 纠错） -->
-    <ModuleSearch kind="lost" placeholder="搜索失物/招领，如 校园卡 / 钱包" />
 
     <!-- 类型切换 -->
     <div class="type-chips">
@@ -321,47 +410,66 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
+    <!-- 搜索态提示 -->
+    <p v-if="searchLoading" class="search-meta">搜索中…</p>
+    <p v-else-if="esResult" class="search-meta">{{ searchTip }}</p>
+
     <!-- 列表 -->
-    <van-pull-refresh v-model="refreshing" @refresh="loadList(true)">
-      <van-list v-model:loading="loading" :finished="finished" finished-text="没有更多了" @load="loadList">
+    <van-pull-refresh v-model="refreshing" @refresh="onRefresh">
+      <van-list
+        v-model:loading="loading"
+        :finished="esResult ? true : finished"
+        :finished-text="esResult ? '' : '没有更多了'"
+        @load="onLoadMore"
+      >
         <div class="list-grid">
-          <van-swipe-cell v-for="item in list" :key="item.id" class="lf-swipe">
+          <van-swipe-cell v-for="row in displayRows" :key="row.item.id" class="lf-swipe">
             <!-- 卡片 -->
-            <div class="lf-card" @click="$emit('detail', item)">
-              <div v-if="item.image_url" class="lf-card__img">
-                <img :src="item.image_url" alt="" />
+            <div class="lf-card" @click="$emit('detail', row.item)">
+              <div v-if="row.item.image_url" class="lf-card__img">
+                <img :src="row.item.image_url" alt="" />
               </div>
               <div class="lf-card__body">
                 <div class="lf-card__title">
-                  <van-tag v-if="item.type === 'found'" type="primary" size="medium">招领</van-tag>
+                  <van-tag v-if="row.item.type === 'found'" type="primary" size="medium">招领</van-tag>
                   <van-tag v-else type="danger" size="medium">遗失</van-tag>
-                  <span class="lf-card__title-text">{{ item.title }}</span>
+                  <span
+                    v-if="row.highlight?.title"
+                    class="lf-card__title-text"
+                    v-html="safeHighlight(row.highlight?.title)"
+                  ></span>
+                  <span v-else class="lf-card__title-text">{{ row.item.title }}</span>
                 </div>
-                <div v-if="item.description" class="lf-card__desc">{{ item.description }}</div>
+                <div
+                  v-if="row.highlight?.summary"
+                  class="lf-card__desc"
+                  v-html="safeHighlight(row.highlight?.summary)"
+                ></div>
+                <div v-else-if="row.item.description" class="lf-card__desc">{{ row.item.description }}</div>
                 <div class="lf-card__meta">
-                  <span v-if="item.location"><van-icon name="location-o" />{{ item.location }}</span>
-                  <span><van-icon name="clock-o" />{{ formatTime(item.created_at) }}</span>
+                  <span v-if="row.item.location"><van-icon name="location-o" />{{ row.item.location }}</span>
+                  <span><van-icon name="clock-o" />{{ formatTime(row.item.created_at) }}</span>
                 </div>
                 <div class="lf-card__bottom">
-                  <span v-if="item.status !== 'open'">
-                    <van-tag :type="item.status === 'resolved' ? 'success' : 'default'" size="medium">
-                      {{ item.status === 'resolved' ? '已解决' : '已过期' }}
+                  <span v-if="row.item.status !== 'open'">
+                    <van-tag :type="row.item.status === 'resolved' ? 'success' : 'default'" size="medium">
+                      {{ row.item.status === 'resolved' ? '已解决' : '已过期' }}
                     </van-tag>
                   </span>
                   <!-- 桌面端操作（移动端用左滑操作） -->
                   <div class="lf-card__actions">
                     <button
-                      v-if="item.status === 'open'"
+                      v-if="row.item.status === 'open'"
                       type="button"
                       class="action-btn"
-                      @click.stop="markResolved(item)"
+                      @click.stop="markResolved(row.item)"
                     >
                       标记解决
                     </button>
                     <button
                       type="button"
                       class="action-btn action-btn--danger"
-                      @click.stop="doDelete(item)"
+                      @click.stop="doDelete(row.item)"
                     >
                       删除
                     </button>
@@ -373,25 +481,25 @@ onBeforeUnmount(() => {
             <!-- 右侧滑动操作 -->
             <template #right>
               <van-button
-                v-if="item.status === 'open'"
+                v-if="row.item.status === 'open'"
                 square
                 type="success"
                 text="标记解决"
-                @click.stop="markResolved(item)"
+                @click.stop="markResolved(row.item)"
               />
               <van-button
                 square
                 type="danger"
                 text="删除"
-                @click.stop="doDelete(item)"
+                @click.stop="doDelete(row.item)"
               />
             </template>
           </van-swipe-cell>
         </div>
 
         <!-- 空状态 -->
-        <div v-if="!loading && list.length === 0" class="empty-state">
-          <van-empty description="暂无相关失物招领" />
+        <div v-if="!loading && displayRows.length === 0" class="empty-state">
+          <van-empty :description="esResult ? '没有找到相关失物招领' : '暂无相关失物招领'" />
         </div>
       </van-list>
     </van-pull-refresh>
@@ -759,6 +867,24 @@ onBeforeUnmount(() => {
   bottom: 70px; /* 底部 tabbar(50px) 上方 */
   z-index: 99;
   box-shadow: 0 4px 12px rgba(82, 111, 97, 0.35);
+}
+
+/* 搜索态提示行 */
+.search-meta {
+  margin: 0 0 12px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--color-text-2, #7B827D);
+}
+
+/* 后端高亮片段 */
+.lf-card__title-text :deep(em),
+.lf-card__desc :deep(em) {
+  font-style: normal;
+  color: #c2410c;
+  background: #fff4e6;
+  border-radius: 2px;
+  padding: 0 2px;
 }
 
 .empty-state {

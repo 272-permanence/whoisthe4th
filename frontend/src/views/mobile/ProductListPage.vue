@@ -5,7 +5,7 @@
  *              分类筛选由商品数据动态生成
  * @date 2026-12-01
  */
-import { ref, onMounted } from 'vue';
+import { ref, computed, onMounted, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { showLoadingToast, closeToast, showToast } from 'vant';
 import {
@@ -15,7 +15,7 @@ import {
   type HomeProduct,
 } from '../../api/home';
 import { useUserStore } from '../../stores/user';
-import ModuleSearch from '../../components/ModuleSearch.vue';
+import { safeHighlight, searchApi, type SearchHit, type SearchResult } from '../../api/search';
 
 const router = useRouter();
 const userStore = useUserStore();
@@ -26,6 +26,91 @@ const activeCat = ref('全部');
 const likedIds = ref<Set<number>>(new Set());
 const favIds = ref<Set<number>>(new Set());
 const pending = ref<Set<string>>(new Set());
+
+/** 搜索关键词（van-search 唯一入口） */
+const keyword = ref('');
+/** 智能检索结果（null 表示非搜索态，列表仍走 /home/products 原接口） */
+const searchResult = ref<SearchResult | null>(null);
+/** 搜索态按 id 匹配卡片用的基础数据 */
+const searchBase = ref<HomeProduct[]>([]);
+const searchLoading = ref(false);
+
+/** 卡片渲染行：搜索态附带高亮片段 */
+interface ProductRow {
+  product: HomeProduct;
+  highlight: SearchHit['highlight'] | null;
+}
+
+/** 搜索态按 ES 顺序匹配已加载商品；非搜索态用原列表 */
+const displayRows = computed<ProductRow[]>(() => {
+  const result = searchResult.value;
+  if (!result) return list.value.map((product) => ({ product, highlight: null }));
+  const map = new Map(searchBase.value.map((product) => [product.id, product]));
+  const rows: ProductRow[] = [];
+  result.hits.forEach((hit) => {
+    const product = map.get(hit.id);
+    if (product) rows.push({ product, highlight: hit.highlight ?? null });
+  });
+  return rows;
+});
+
+/** 搜索态提示：总数 + 纠错 + 意图 + 猜你想搜 */
+const searchTip = computed(() => {
+  const result = searchResult.value;
+  if (!result) return '';
+  const parts = [`共 ${result.total} 条`];
+  if (result.fixes?.length) {
+    parts.push(`已纠正 ${result.fixes.map((fix) => `${fix.from} → ${fix.to}`).join('、')}`);
+  }
+  if (result.intents?.length) parts.push(`意图：${result.intents.join('、')}`);
+  if (result.didYouMean) parts.push(`你是不是想搜：${result.didYouMean}`);
+  return parts.join(' · ');
+});
+
+/** 提交搜索：智能检索 kind=product，同时按当前分类取基础列表用于卡片渲染 */
+async function doSearch() {
+  const q = keyword.value.trim();
+  if (!q) {
+    resetSearch();
+    return;
+  }
+  searchLoading.value = true;
+  try {
+    const cat = activeCat.value === '全部' ? undefined : activeCat.value;
+    const [result, base] = await Promise.all([
+      searchApi({ q, kind: 'product', size: 50, category: cat }),
+      fetchHomeProducts(cat),
+    ]);
+    searchResult.value = result;
+    searchBase.value = base;
+  } catch (err) {
+    searchResult.value = null;
+    showToast((err as Error).message || '搜索失败');
+  } finally {
+    searchLoading.value = false;
+  }
+}
+
+/** 退出搜索态，恢复原接口列表 */
+function resetSearch() {
+  if (!searchResult.value) return;
+  searchResult.value = null;
+  searchBase.value = [];
+  void load();
+}
+
+/** 清空关键词时自动恢复原始列表 */
+watch(keyword, (value) => {
+  if (!value.trim() && searchResult.value) resetSearch();
+});
+
+/** 切换分类：搜索态下按新分类重新检索，否则回原接口 */
+function selectCategory(name: string) {
+  if (activeCat.value === name) return;
+  activeCat.value = name;
+  if (searchResult.value) void doSearch();
+  else void load();
+}
 
 function uid() {
   return userStore.userInfo?.id ?? 'anonymous';
@@ -99,8 +184,13 @@ onMounted(load);
       </div>
     </header>
 
-    <!-- 模块搜索（ES：全文 / 语义 / 纠错） -->
-    <ModuleSearch kind="product" placeholder="搜索商品，如 冰箱贴 / 通票" />
+    <!-- 搜索入口（Vant 默认样式） -->
+    <van-search
+      v-model="keyword"
+      placeholder="搜索商品，如 冰箱贴 / 通票"
+      @search="doSearch"
+      @clear="resetSearch"
+    />
 
     <!-- 顶部分类筛选 -->
     <div class="cat-bar">
@@ -109,57 +199,69 @@ onMounted(load);
         :key="c"
         :class="['cat-chip', { 'cat-chip--active': c === activeCat }]"
         type="button"
-        @click="activeCat = c; load()"
+        @click="selectCategory(c)"
       >{{ c }}</button>
     </div>
 
+    <!-- 搜索态提示 -->
+    <p v-if="searchLoading" class="search-meta">搜索中…</p>
+    <p v-else-if="searchResult" class="search-meta">{{ searchTip }}</p>
+
     <!-- 商品网格 -->
-    <div v-if="list.length" class="product-grid">
+    <div v-if="!searchLoading && displayRows.length" class="product-grid">
       <div
-        v-for="p in list"
-        :key="p.id"
+        v-for="row in displayRows"
+        :key="row.product.id"
         class="product-card"
-        @click="goDetail(p.id)"
+        @click="goDetail(row.product.id)"
       >
         <div class="product-card__img">
-          <img v-if="p.image_url" :src="p.image_url" :alt="p.name" loading="lazy" />
+          <img v-if="row.product.image_url" :src="row.product.image_url" :alt="row.product.name" loading="lazy" />
           <div v-else>🎁</div>
         </div>
         <div class="product-card__body">
-          <div class="product-card__name">{{ p.name }}</div>
+          <div
+            v-if="row.highlight?.title"
+            class="product-card__name"
+            v-html="safeHighlight(row.highlight?.title)"
+          ></div>
+          <div v-else class="product-card__name">{{ row.product.name }}</div>
           <div class="product-card__meta">
-            <span class="product-card__cat" v-if="p.category">{{ p.category }}</span>
-            <span class="product-card__stock">库存 {{ p.stock }}</span>
+            <span class="product-card__cat" v-if="row.product.category">{{ row.product.category }}</span>
+            <span class="product-card__stock">库存 {{ row.product.stock }}</span>
           </div>
           <div class="product-card__bottom">
-            <span class="product-card__price">¥{{ Number(p.price).toFixed(2) }}</span>
+            <span class="product-card__price">¥{{ Number(row.product.price).toFixed(2) }}</span>
           </div>
           <!-- 互动按钮区：点赞/收藏已接持久化接口，分享预留 -->
           <div class="product-card__actions" @click.stop>
             <button
               class="act-btn"
-              :class="{ 'act-btn--active': likedIds.has(p.id) }"
+              :class="{ 'act-btn--active': likedIds.has(row.product.id) }"
               type="button"
-              @click="onLike(p)"
+              @click="onLike(row.product)"
             >
-              <van-icon :name="likedIds.has(p.id) ? 'good-job' : 'good-job-o'" />
-              <span>{{ p.like_count ?? 0 }}</span>
+              <van-icon :name="likedIds.has(row.product.id) ? 'good-job' : 'good-job-o'" />
+              <span>{{ row.product.like_count ?? 0 }}</span>
             </button>
             <button
               class="act-btn"
-              :class="{ 'act-btn--active': favIds.has(p.id) }"
+              :class="{ 'act-btn--active': favIds.has(row.product.id) }"
               type="button"
-              @click="onFavorite(p)"
+              @click="onFavorite(row.product)"
             >
-              <van-icon :name="favIds.has(p.id) ? 'star' : 'star-o'" />
-              <span>{{ p.favorite_count ?? 0 }}</span>
+              <van-icon :name="favIds.has(row.product.id) ? 'star' : 'star-o'" />
+              <span>{{ row.product.favorite_count ?? 0 }}</span>
             </button>
             <button class="act-btn" type="button"><van-icon name="share-o" /><span>分享</span></button>
           </div>
         </div>
       </div>
     </div>
-    <van-empty v-else-if="!loading" description="暂无商品" />
+    <van-empty
+      v-else-if="!loading && !searchLoading"
+      :description="searchResult ? '没有找到相关商品' : '暂无商品'"
+    />
   </div>
 </template>
 
@@ -189,6 +291,14 @@ onMounted(load);
   margin: 0;
   font-size: 13px;
   color: var(--color-text-2);
+}
+
+/* 搜索态提示行 */
+.search-meta {
+  margin: 0 0 12px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--color-text-2, #7B827D);
 }
 
 .cat-bar {
@@ -253,6 +363,14 @@ onMounted(load);
   text-overflow: ellipsis;
   white-space: nowrap;
   margin-bottom: 6px;
+}
+/* 后端高亮片段 */
+.product-card__name :deep(em) {
+  font-style: normal;
+  color: #c2410c;
+  background: #fff4e6;
+  border-radius: 2px;
+  padding: 0 2px;
 }
 .product-card__bottom {
   display: flex;

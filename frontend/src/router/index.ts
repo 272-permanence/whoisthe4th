@@ -123,7 +123,7 @@ const routes = [
         component: () => import('../views/mobile/FavoritesPage.vue'),
         meta: { title: '我的收藏' },
       },
-      // 全站搜索已下线：搜索改为各业务页内的 ModuleSearch 组件 + 后台「搜索与深分页」
+      // 全站搜索已下线：搜索改为各业务页内既有搜索入口（后端智能检索）+ 后台「搜索与深分页」
 
       // 导航相关（成员B）
       {

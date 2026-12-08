@@ -8,9 +8,6 @@ import { getCachedToken } from './auth';
 
 const PREFIX = '/api/v1/search';
 
-/** 搜索模式 */
-export type SearchMode = 'fulltext' | 'semantic' | 'fuzzy';
-
 /** 业务类型（商品 / 景点 / 失物招领） */
 export type SearchKind = 'product' | 'poi' | 'lost';
 
@@ -33,7 +30,8 @@ export interface SearchResult {
   took: number;
   page: number;
   size: number;
-  mode: SearchMode;
+  /** 后端实际使用的检索模式，默认 smart */
+  mode: string;
   intents?: string[];
   expanded?: string[];
   fixes?: Array<{ from: string; to: string }>;
@@ -122,16 +120,19 @@ export async function suggestApi(q: string, limit = 8, kind?: SearchKind): Promi
   return getJson<string[]>(`${API_BASE_URL}${PREFIX}/suggest?${qs.toString()}`);
 }
 
-/** 全文 / 语义 / 纠错检索 */
+/**
+ * 智能检索：全文 + 语义 + 纠错由后端默认处理，前端不传 mode
+ * @param params 关键词、业务类型、分类、分页
+ * @returns 含 fixes / intents / didYouMean / highlight 的结果
+ */
 export async function searchApi(params: {
   q: string;
-  mode?: SearchMode;
   kind?: SearchKind;
   category?: string;
   page?: number;
   size?: number;
 }): Promise<SearchResult> {
-  const qs = new URLSearchParams({ q: params.q, mode: params.mode || 'fulltext' });
+  const qs = new URLSearchParams({ q: params.q });
   if (params.kind) qs.set('kind', params.kind);
   if (params.category) qs.set('category', params.category);
   if (params.page) qs.set('page', String(params.page));

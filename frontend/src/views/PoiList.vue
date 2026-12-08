@@ -6,10 +6,10 @@
  * @description 从 /api/v1/poi/list 动态读取景点数据，支持分类筛选、关键词搜索与详情弹窗。
  *              视觉遵循成员D 的《统一 UI 设计规范》：暖白底、墨绿主色、轻边框卡片。
  */
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { listPois, type Poi } from '../api/poi';
-import ModuleSearch from '../components/ModuleSearch.vue';
+import { safeHighlight, searchApi, type SearchHit, type SearchResult } from '../api/search';
 
 const router = useRouter();
 
@@ -38,8 +38,13 @@ const loading = ref(false);
 const errorMsg = ref('');
 const selected = ref<Poi | null>(null);
 
+/** 智能检索结果（null 表示非搜索态，继续走 /poi/list 原始数据） */
+const searchResult = ref<SearchResult | null>(null);
+const searchLoading = ref(false);
+const searchErrorMsg = ref('');
+
 /**
- * 拉取景点列表
+ * 拉取景点列表（非搜索态的原始逻辑）
  * @returns Promise<void>
  */
 async function loadPois(): Promise<void> {
@@ -57,14 +62,88 @@ async function loadPois(): Promise<void> {
   }
 }
 
+/** 卡片渲染项：搜索态附带高亮片段 */
+interface PoiDisplayItem {
+  poi: Poi;
+  highlight: SearchHit['highlight'] | null;
+}
+
+/** 搜索态按 ES 返回顺序匹配已加载景点；非搜索态直接展示原列表 */
+const displayItems = computed<PoiDisplayItem[]>(() => {
+  const result = searchResult.value;
+  if (!result) return pois.value.map((poi) => ({ poi, highlight: null }));
+  const map = new Map(pois.value.map((poi) => [poi.id, poi]));
+  const rows: PoiDisplayItem[] = [];
+  result.hits.forEach((hit) => {
+    const poi = map.get(hit.id);
+    if (poi) rows.push({ poi, highlight: hit.highlight ?? null });
+  });
+  return rows;
+});
+
+/** 搜索态提示：总数 + 纠错 + 意图 + 猜你想搜 */
+const searchTip = computed(() => {
+  const result = searchResult.value;
+  if (!result) return '';
+  const parts = [`共 ${result.total} 条`];
+  if (result.fixes?.length) {
+    parts.push(`已纠正 ${result.fixes.map((fix) => `${fix.from} → ${fix.to}`).join('、')}`);
+  }
+  if (result.intents?.length) parts.push(`意图：${result.intents.join('、')}`);
+  if (result.didYouMean) parts.push(`你是不是想搜：${result.didYouMean}`);
+  return parts.join(' · ');
+});
+
+/** 提交搜索：智能检索 kind=poi，同时按当前分类重新取基础列表用于卡片渲染 */
+async function submitSearch(): Promise<void> {
+  const q = keyword.value.trim();
+  if (!q) {
+    resetSearch();
+    return;
+  }
+  searchLoading.value = true;
+  searchErrorMsg.value = '';
+  try {
+    const [result, base] = await Promise.all([
+      searchApi({ q, kind: 'poi', size: 50, category: activeCategory.value || undefined }),
+      listPois({ category: activeCategory.value || undefined })
+    ]);
+    pois.value = base;
+    searchResult.value = result;
+  } catch (error) {
+    searchResult.value = null;
+    searchErrorMsg.value = error instanceof Error ? error.message : '搜索失败';
+  } finally {
+    searchLoading.value = false;
+  }
+}
+
+/** 退出搜索态，恢复原始列表 */
+function resetSearch(): void {
+  searchResult.value = null;
+  searchErrorMsg.value = '';
+  void loadPois();
+}
+
+/** 清空关键词（含输入框原生清除按钮）时自动恢复原始列表 */
+watch(keyword, (value) => {
+  if (!value.trim() && searchResult.value) resetSearch();
+});
+
+/** 回车或点搜索按钮 */
+function onSearch(): void {
+  void submitSearch();
+}
+
 /**
- * 切换分类后立即重新加载
+ * 切换分类：搜索态下按新分类重新检索，否则回原接口
  * @param value 分类值
  */
 function selectCategory(value: string): void {
   if (activeCategory.value === value) return;
   activeCategory.value = value;
-  void loadPois();
+  if (searchResult.value) void submitSearch();
+  else void loadPois();
 }
 
 /**
@@ -101,9 +180,6 @@ onMounted(() => {
       <button class="ghost-btn" @click="router.push('/')">返回首页</button>
     </header>
 
-    <!-- 模块搜索（ES：全文 / 语义 / 纠错） -->
-    <ModuleSearch kind="poi" placeholder="搜索景点，如 断桥 / 雷峰塔" />
-
     <div class="toolbar">
       <div class="search-row">
         <div class="search-box">
@@ -115,10 +191,10 @@ onMounted(() => {
             v-model="keyword"
             type="search"
             placeholder="搜索景点名称或简介"
-            @keyup.enter="loadPois"
+            @keyup.enter="onSearch"
           />
         </div>
-        <button class="primary-btn" @click="loadPois">搜索</button>
+        <button class="primary-btn" @click="onSearch">搜索</button>
       </div>
       <div class="chips">
         <button
@@ -132,33 +208,37 @@ onMounted(() => {
       </div>
     </div>
 
-    <p v-if="errorMsg" class="state error">{{ errorMsg }}</p>
-    <p v-else-if="loading" class="state">正在加载景点…</p>
-    <p v-else-if="pois.length === 0" class="state">没有匹配的景点，换个关键词试试</p>
-
-    <div v-else class="poi-grid">
-      <article
-        v-for="poi in pois"
-        :key="poi.id"
-        class="poi-card"
-        @click="selected = poi"
-      >
-        <div class="card-top">
-          <span class="badge">{{ CATEGORY_LABELS[poi.category] ?? poi.category }}</span>
-          <span class="coord">{{ formatCoordinate(poi) }}</span>
-        </div>
-        <h2>{{ poi.name }}</h2>
-        <p class="desc">{{ poi.description || '暂无简介' }}</p>
-        <p class="location" v-if="poi.location">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0" />
-            <circle cx="12" cy="10" r="3" />
-          </svg>
-          <span>{{ poi.location }}</span>
-        </p>
-        <span class="more">查看详情 →</span>
-      </article>
-    </div>
+    <p v-if="searchErrorMsg || errorMsg" class="state error">{{ searchErrorMsg || errorMsg }}</p>
+    <p v-else-if="searchLoading || loading" class="state">{{ searchLoading ? '搜索中…' : '正在加载景点…' }}</p>
+    <template v-else>
+      <p v-if="searchResult" class="state search-meta">{{ searchTip }}</p>
+      <p v-if="displayItems.length === 0" class="state">没有匹配的景点，换个关键词试试</p>
+      <div v-else class="poi-grid">
+        <article
+          v-for="row in displayItems"
+          :key="row.poi.id"
+          class="poi-card"
+          @click="selected = row.poi"
+        >
+          <div class="card-top">
+            <span class="badge">{{ CATEGORY_LABELS[row.poi.category] ?? row.poi.category }}</span>
+            <span class="coord">{{ formatCoordinate(row.poi) }}</span>
+          </div>
+          <h2 v-if="row.highlight?.title" v-html="safeHighlight(row.highlight?.title)" />
+          <h2 v-else>{{ row.poi.name }}</h2>
+          <p v-if="row.highlight?.summary" class="desc" v-html="safeHighlight(row.highlight?.summary)" />
+          <p v-else class="desc">{{ row.poi.description || '暂无简介' }}</p>
+          <p class="location" v-if="row.poi.location">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0" />
+              <circle cx="12" cy="10" r="3" />
+            </svg>
+            <span>{{ row.poi.location }}</span>
+          </p>
+          <span class="more">查看详情 →</span>
+        </article>
+      </div>
+    </template>
 
     <!-- 详情弹窗 -->
     <div v-if="selected" class="modal-mask" @click.self="selected = null">
@@ -352,6 +432,13 @@ onMounted(() => {
   color: var(--color-danger);
 }
 
+/* 搜索态提示行：复用 .state 的提示语气，仅改为紧随工具栏的一行说明 */
+.state.search-meta {
+  padding: 0 0 16px;
+  text-align: left;
+  font-size: 13px;
+}
+
 .poi-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
@@ -410,6 +497,15 @@ onMounted(() => {
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+
+/* 后端高亮片段 */
+.poi-card :deep(em) {
+  font-style: normal;
+  color: #c2410c;
+  background: #fff4e6;
+  border-radius: 2px;
+  padding: 0 2px;
 }
 
 .location {
