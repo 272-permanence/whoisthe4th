@@ -35,7 +35,7 @@ async function main(): Promise<void> {
   await initLogTables();
   await initUserProfileTable();
 
-  const products = listProducts();
+  const products = await listProducts();
   // 全新数据库可能还没建 poi 表，演示数据允许只走商品行为
   let pois: Array<{ id: number; name: string }> = [];
   try {

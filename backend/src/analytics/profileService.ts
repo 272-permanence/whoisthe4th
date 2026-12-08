@@ -88,15 +88,18 @@ export function parseTrackParams(raw: TrackEventRow['request_params']): Record<s
   }
 }
 
-/** 商品信息缓存，避免同一商品重复查 SQLite */
-function createProductResolver(): (id: number) => { name: string; category: string | null } | null {
-  const cache = new Map<number, { name: string; category: string | null } | null>();
+/** 商品信息缓存，避免同一商品重复查 MySQL */
+function createProductResolver(): (id: number) => Promise<{ name: string; category: string | null } | null> {
+  const cache = new Map<number, Promise<{ name: string; category: string | null } | null>>();
   return (id: number) => {
-    if (!cache.has(id)) {
-      const product = findProductById(id);
-      cache.set(id, product ? { name: product.name, category: product.category } : null);
+    let hit = cache.get(id);
+    if (!hit) {
+      hit = findProductById(id).then((product) =>
+        product ? { name: product.name, category: product.category } : null
+      );
+      cache.set(id, hit);
     }
-    return cache.get(id) ?? null;
+    return hit;
   };
 }
 
@@ -169,7 +172,7 @@ export async function buildUserProfile(userId: number, days: number): Promise<Us
 
     // 商品行为额外按 category 聚合，用于“品类偏好”标签
     if (resourceType === 'product' && /^\d+$/.test(resourceId)) {
-      const product = resolveProduct(Number(resourceId));
+      const product = await resolveProduct(Number(resourceId));
       const category = String(params.category ?? product?.category ?? '未分类');
       categoryMap.set(category, (categoryMap.get(category) ?? 0) + 1);
     }
@@ -200,7 +203,7 @@ export async function buildUserProfile(userId: number, days: number): Promise<Us
   const productNameMap = new Map<number, string>();
   for (const target of targetMap.values()) {
     if (target.resourceType === 'product' && /^\d+$/.test(target.resourceId)) {
-      const product = resolveProduct(Number(target.resourceId));
+      const product = await resolveProduct(Number(target.resourceId));
       if (product) productNameMap.set(Number(target.resourceId), product.name);
     }
   }
@@ -459,7 +462,7 @@ export async function refreshRealtimeFeatures(windowMinutes = 5): Promise<number
 
     if (String(params.resourceType ?? '') === 'product') {
       const productId = String(params.resourceId ?? '');
-      const product = /^\d+$/.test(productId) ? resolveProduct(Number(productId)) : null;
+      const product = /^\d+$/.test(productId) ? await resolveProduct(Number(productId)) : null;
       const category = String(params.category ?? product?.category ?? '未分类');
       bucket.categoryMap.set(category, (bucket.categoryMap.get(category) ?? 0) + 1);
     }

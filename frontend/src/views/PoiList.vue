@@ -132,8 +132,13 @@ watch(keyword, (value) => {
   if (!value.trim() && searchResult.value) resetSearch();
 });
 
-/** 回车或点搜索按钮 */
+/** 回车或点搜索按钮（带埋点） */
 function onSearch(): void {
+  trackClick('search', 'poi-search', {
+    page: 'poi',
+    keyword: keyword.value.trim(),
+    category: activeCategory.value || 'all',
+  });
   void submitSearch();
 }
 
@@ -147,18 +152,6 @@ function selectCategory(value: string): void {
   trackClick(value || 'all', 'poi-category-filter', { page: 'poi' });
   if (searchResult.value) void submitSearch();
   else void loadPois();
-}
-
-/**
- * 触发搜索（带埋点）
- */
-function doSearch(): void {
-  trackClick('search', 'poi-search', {
-    page: 'poi',
-    keyword: keyword.value.trim(),
-    category: activeCategory.value || 'all',
-  });
-  void loadPois();
 }
 
 /**
@@ -275,7 +268,7 @@ onBeforeUnmount(() => {
           v-for="row in displayItems"
           :key="row.poi.id"
           class="poi-card"
-          @click="selected = row.poi"
+          @click="openPoiDetail(row.poi)"
         >
           <div class="card-top">
             <span class="badge">{{ CATEGORY_LABELS[row.poi.category] ?? row.poi.category }}</span>

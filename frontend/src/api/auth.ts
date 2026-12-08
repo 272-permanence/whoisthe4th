@@ -15,7 +15,7 @@ export interface ApiResult<T> {
 export interface LoginUser {
   id: number;
   username: string;
-  role: 'admin' | 'user';
+  role: 'admin' | 'operator' | 'user';
   nickname: string | null;
   status?: 'active' | 'disabled';
 }

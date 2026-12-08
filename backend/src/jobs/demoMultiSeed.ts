@@ -37,7 +37,7 @@ async function main(): Promise<void> {
   await initLogTables();
   await initUserProfileTable();
 
-  const products = listProducts();
+  const products = await listProducts();
   const pois = await executeRead<Array<{ id: number; name: string }>>(
     'SELECT id, name FROM poi ORDER BY id LIMIT 10'
   ).catch(() => []);

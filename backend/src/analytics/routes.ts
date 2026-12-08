@@ -545,11 +545,9 @@ router.get('/behaviors/active-hours', async (_req: Request, res: Response) => {
 router.get('/users', async (_req: Request, res: Response) => {
   try {
     const users = await listTrackedUserIds(30);
-    res.json({
-      code: 0,
-      message: 'ok',
-      data: users.map(user => {
-        const u = findUserById(user.userId);
+    const enriched = await Promise.all(
+      users.map(async (user) => {
+        const u = await findUserById(user.userId);
         return {
           userId: user.userId,
           username: u?.username ?? null,
@@ -557,7 +555,12 @@ router.get('/users', async (_req: Request, res: Response) => {
           eventCount: user.eventCount,
           lastActive: user.lastActive,
         };
-      }),
+      })
+    );
+    res.json({
+      code: 0,
+      message: 'ok',
+      data: enriched,
     });
   } catch (error) {
     log.ERROR(`用户列表查询失败: ${String(error)}`);
@@ -581,7 +584,7 @@ router.get('/users/profile', async (req: Request, res: Response) => {
     const profile = await buildUserProfile(userId, days);
     // 最近 5 分钟实时特征由定时任务写入 Redis，这里只读缓存
     const realtime = await getRealtimeFeature(userId);
-    const u = findUserById(userId);
+    const u = await findUserById(userId);
 
     res.json({
       code: 0,

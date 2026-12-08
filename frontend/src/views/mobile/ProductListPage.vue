@@ -300,7 +300,7 @@ onBeforeUnmount(() => {
               <van-icon :name="favIds.has(row.product.id) ? 'star' : 'star-o'" />
               <span>{{ row.product.favorite_count ?? 0 }}</span>
             </button>
-            <button class="act-btn" type="button" @click="onShare(p)"><van-icon name="share-o" /><span>分享</span></button>
+            <button class="act-btn" type="button" @click="onShare(row.product)"><van-icon name="share-o" /><span>分享</span></button>
           </div>
         </div>
       </div>
