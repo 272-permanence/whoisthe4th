@@ -8,8 +8,10 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useCsSocket } from '../../composables/useCsSocket';
+import { useUserStore } from '../../stores/user';
 
 const router = useRouter();
+const userStore = useUserStore();
 
 const {
   status,
@@ -39,12 +41,23 @@ const statusText = computed(() => {
 const canSend = computed(() => status.value === 'connected' && joined.value);
 
 /**
- * 自动匿名连接（用匿名昵称，不强制输入）
+ * 自动连接：已登录用户用真实昵称+userId，未登录用匿名
  */
 async function autoJoin(): Promise<void> {
   joinError.value = '';
   try {
-    await connect('user', { nickname: '访客' });
+    if (userStore.isLoggedIn && userStore.userInfo) {
+      // 已登录：用真实昵称和 userId，客服工作台显示真实身份
+      const info = userStore.userInfo;
+      await connect('user', {
+        nickname: info.displayName || info.username,
+        userId: info.id,
+        token: userStore.token,
+      });
+    } else {
+      // 未登录：匿名
+      await connect('user', { nickname: '匿名访客' });
+    }
     joined.value = true;
   } catch (err) {
     joinError.value = err instanceof Error ? err.message : '连接失败';

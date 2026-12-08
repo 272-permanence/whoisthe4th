@@ -6,19 +6,10 @@
  */
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
-import {
-  createExternalUser,
-  createUser as insertUser,
-  findUserByExternal,
-  findUserById,
-  findUserByUsername,
-  listAdminUsers,
-  updateAdminUser,
-  updateAdminUserPassword,
-  usernameExists,
-  type AdminUser
-} from './authDb.js';
+import type { RowDataPacket } from 'mysql2/promise';
+import { getAuthDb } from './authDb.js';
 import { config } from '../config.js';
+import { executeRead } from '../analytics/db.js';
 import { createLogger } from '../common/logger.js';
 
 const log = createLogger('auth-sync');
@@ -51,7 +42,21 @@ export interface JwtPayload {
 }
 
 /** 外部身份绑定的列也暴露出来（供统一认证路由使用） */
-export type UserRecord = AdminUser;
+export interface UserRecord {
+  id: number;
+  username: string;
+  password_hash: string;
+  role: UserRole;
+  nickname: string | null;
+  status: UserStatus;
+  email: string | null;
+  phone: string | null;
+  wechat_openid: string | null;
+  sso_uid: string | null;
+  cert_fingerprint: string | null;
+  created_at: string;
+  updated_at: string;
+}
 
 /** SafeUser 排除所有敏感字段：password_hash + 外部身份绑定列（避免泄露） */
 export type SafeUser = Omit<UserRecord, 'password_hash' | 'wechat_openid' | 'sso_uid' | 'cert_fingerprint'>;
@@ -138,17 +143,15 @@ export function getLockSnapshot(): Array<{ username: string; fails: number; rema
 
 // ========================== 登录 / 注册 ==========================
 
-export async function login(
-  username: string,
-  password: string
-): Promise<{ user: SafeUser; token: string } | { error: string; lockedMs?: number }> {
+export function login(username: string, password: string): { user: SafeUser; token: string } | { error: string; lockedMs?: number } {
   // 1. 账号锁定检查（锁了直接拒绝，不查密码）
   const lockedMs = isAccountLocked(username);
   if (lockedMs > 0) {
     return { error: 'ACCOUNT_LOCKED', lockedMs };
   }
 
-  const user = await findUserByUsername(username);
+  const db = getAuthDb();
+  const user = db.prepare('SELECT * FROM admin_user WHERE username = ?').get(username) as UserRecord | undefined;
   if (!user) return { error: 'BAD_CREDENTIALS' };
   if (user.status === 'disabled') return { error: 'USER_DISABLED' };
 
@@ -164,19 +167,22 @@ export async function login(
 }
 
 /** 注册：只允许 user 角色，管理员账号只能由已有管理员添加 */
-export async function register(
-  username: string,
-  password: string,
-  nickname?: string
-): Promise<{ id: number } | { error: string }> {
-  if (await usernameExists(username)) return { error: 'USERNAME_EXISTS' };
+export function register(username: string, password: string, nickname?: string): { id: number } | { error: string } {
+  const db = getAuthDb();
+  const existing = db.prepare('SELECT id FROM admin_user WHERE username = ?').get(username);
+  if (existing) return { error: 'USERNAME_EXISTS' };
   const hash = bcrypt.hashSync(password, 10);
-  const id = await insertUser({ username, passwordHash: hash, role: 'user', nickname });
-  return { id };
+  const result = db
+    .prepare(
+      `INSERT INTO admin_user (username, password_hash, role, nickname) VALUES (?, ?, ?, ?)`
+    )
+    .run(username, hash, 'user', nickname ?? null);
+  return { id: Number(result.lastInsertRowid) };
 }
 
-export async function getUserById(uid: number): Promise<SafeUser | null> {
-  const user = await findUserById(uid);
+export function getUserById(uid: number): SafeUser | null {
+  const db = getAuthDb();
+  const user = db.prepare('SELECT * FROM admin_user WHERE id = ?').get(uid) as UserRecord | undefined;
   return user ? toSafeUser(user) : null;
 }
 
@@ -187,33 +193,53 @@ function toSafeUser(u: UserRecord): SafeUser {
 
 // ========================== 用户管理（管理员专属） ==========================
 
-export async function listUsers(): Promise<SafeUser[]> {
-  const users = await listAdminUsers();
-  return users.map(toSafeUser);
+export function listUsers(): SafeUser[] {
+  const db = getAuthDb();
+  return db.prepare('SELECT * FROM admin_user ORDER BY id DESC').all().map(u => toSafeUser(u as UserRecord));
 }
 
-export async function createUser(
+export function createUser(
   username: string,
   password: string,
   role: UserRole = 'user',
   nickname?: string
-): Promise<{ id: number } | { error: string }> {
-  if (await usernameExists(username)) return { error: 'USERNAME_EXISTS' };
+): { id: number } | { error: string } {
+  const db = getAuthDb();
+  const existing = db.prepare('SELECT id FROM admin_user WHERE username = ?').get(username);
+  if (existing) return { error: 'USERNAME_EXISTS' };
   const hash = bcrypt.hashSync(password, 10);
-  const id = await insertUser({ username, passwordHash: hash, role, nickname });
-  return { id };
+  const result = db
+    .prepare(
+      `INSERT INTO admin_user (username, password_hash, role, nickname) VALUES (?, ?, ?, ?)`
+    )
+    .run(username, hash, role, nickname ?? null);
+  return { id: Number(result.lastInsertRowid) };
 }
 
-export async function updateUser(
+export function updateUser(
   uid: number,
   fields: { nickname?: string; role?: UserRole; status?: UserStatus }
-): Promise<boolean> {
-  return updateAdminUser(uid, fields);
+): boolean {
+  const db = getAuthDb();
+  const sets: string[] = [];
+  const vals: unknown[] = [];
+  if (fields.nickname !== undefined) { sets.push('nickname = ?'); vals.push(fields.nickname); }
+  if (fields.role !== undefined) { sets.push('role = ?'); vals.push(fields.role); }
+  if (fields.status !== undefined) { sets.push('status = ?'); vals.push(fields.status); }
+  if (sets.length === 0) return false;
+  sets.push('updated_at = CURRENT_TIMESTAMP');
+  vals.push(uid);
+  const result = db.prepare(`UPDATE admin_user SET ${sets.join(', ')} WHERE id = ?`).run(...vals);
+  return result.changes > 0;
 }
 
-export async function resetUserPassword(uid: number, newPassword: string): Promise<boolean> {
+export function resetUserPassword(uid: number, newPassword: string): boolean {
+  const db = getAuthDb();
   const hash = bcrypt.hashSync(newPassword, 10);
-  return updateAdminUserPassword(uid, hash);
+  const result = db
+    .prepare('UPDATE admin_user SET password_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+    .run(hash, uid);
+  return result.changes > 0;
 }
 
 // ========================== 统一认证：外部通道登录 ==========================
@@ -223,15 +249,19 @@ export async function resetUserPassword(uid: number, newPassword: string): Promi
  * - identifier 不存在 → 自动建号，password_hash 存空串（和密码通道物理隔离）
  * - identifier 已存在 → 直接返回 + 签发 JWT
  */
-export async function loginByExternal(
+export function loginByExternal(
   provider: ExternalProvider,
   identifier: string,
   nickname?: string
-): Promise<{ user: SafeUser; token: string } | { error: string }> {
+): { user: SafeUser; token: string } | { error: string } {
+  const db = getAuthDb();
   const column = EXTERNAL_COLUMN[provider];
 
   // 已存在该外部身份 → 直接登录
-  const existing = await findUserByExternal(column, identifier);
+  const existing = db
+    .prepare(`SELECT * FROM admin_user WHERE ${column} = ?`)
+    .get(identifier) as UserRecord | undefined;
+
   if (existing) {
     if (existing.status === 'disabled') return { error: 'USER_DISABLED' };
     const safe = toSafeUser(existing);
@@ -242,29 +272,43 @@ export async function loginByExternal(
   // 新用户 → 自动建号，password_hash 存空串（外部账号无法通过密码登录）
   const username = buildExternalUsername(provider, identifier);
   const userNick = nickname ?? `${provider === 'sso' ? '统一认证' : provider === 'phone' ? '手机' : provider === 'email' ? '邮箱' : '第三方'}用户`;
+  const bindCol = column;
 
   try {
-    const uid = await createExternalUser({ username, nickname: userNick, column, identifier });
-    const safe = await getUserById(uid);
-    if (!safe) return { error: 'CREATE_FAILED' };
+    const result = db
+      .prepare(
+        `INSERT INTO admin_user (username, password_hash, role, nickname, ${bindCol}) VALUES (?, '', 'user', ?, ?)`
+      )
+      .run(username, userNick, identifier);
+
+    const uid = Number(result.lastInsertRowid);
+    const safe = getUserById(uid)!;
     const token = signToken({ uid, username: safe.username, role: safe.role });
     return { user: safe, token };
   } catch (err) {
-    // 唯一键冲突（errno 1062）→ 并发建号时另一个请求先建了，直接去查
-    if (String(err).includes('ER_DUP_ENTRY') || String(err).includes('Duplicate entry')) {
-      const race = await findUserByExternal(column, identifier);
+    // UNIQUE 冲突 → 并发建号时另一个请求先建了，直接去查
+    if (String(err).includes('UNIQUE')) {
+      const race = db.prepare(`SELECT * FROM admin_user WHERE ${column} = ?`).get(identifier) as UserRecord | undefined;
       if (race) {
         const safe = toSafeUser(race);
         const token = signToken({ uid: race.id, username: race.username, role: race.role });
         return { user: safe, token };
       }
     }
-    log.ERROR(`外部通道建号失败 provider=${provider}: ${String(err)}`);
     return { error: 'CREATE_FAILED' };
   }
 }
 
 // ========================== MySQL 管理员账号同步 ==========================
+
+/** MySQL admin_user 行结构（backend/sql/01_schema.sql 中的定义） */
+interface MysqlAdminRow extends RowDataPacket {
+  username: string;
+  password_hash: string;
+  display_name: string | null;
+  role: 'admin' | 'operator';
+  status: number;
+}
 
 /** 是否为 bcrypt 哈希（$2a$ / $2b$ / $2y$ 开头） */
 function isBcryptHash(value: string): boolean {
@@ -272,22 +316,64 @@ function isBcryptHash(value: string): boolean {
 }
 
 /**
- * 账号自检（迁移后 admin_user 本身就是 MySQL 表，不再需要「从 MySQL 同步到本地库」）
- * 保留本函数是因为 app.ts 启动流程仍在调用，做两件幂等的事：
- * - 若 SQL / seed 脚本往 admin_user 里直接写了明文密码，就地转成 bcrypt 哈希再存回去（登录仍用原密码）
+ * 把「后端通过 SQL / seed 脚本写入 MySQL admin_user」的管理员账号同步到本地认证库
+ * - 按 username 对齐：MySQL 是全组共享的唯一真相源，已存在的账号也更新密码/昵称/角色/状态
+ *   （之前"不覆盖"会导致队友改了 MySQL 密码后本地 SQLite 还是旧密码，登录失败）
+ * - MySQL role：admin / operator 都视为可登录后台的管理员
+ * - MySQL status：1 正常 / 0 禁用
+ * - 若 SQL 里直接写的是明文密码，这里自动转成 bcrypt 哈希再入库，登录仍用原密码
  * - MySQL 不可用时只告警，不影响服务启动
- * @returns 被转换的账号数
  */
 export async function syncAdminAccountsFromMysql(): Promise<number> {
-  const rows = await listAdminUsers();
-  let converted = 0;
+  const rows = await executeRead<MysqlAdminRow[]>(
+    'SELECT username, password_hash, display_name, role, status FROM admin_user'
+  );
+  if (!rows.length) return 0;
+
+  const db = getAuthDb();
+  const exists = db.prepare('SELECT id FROM admin_user WHERE username = ?');
+  const insert = db.prepare(
+    'INSERT INTO admin_user (username, password_hash, role, nickname, status) VALUES (?, ?, ?, ?, ?)'
+  );
+  const update = db.prepare(
+    'UPDATE admin_user SET password_hash = ?, nickname = ?, status = ? WHERE username = ?'
+  );
+
+  let imported = 0;
+  let updated = 0;
   for (const row of rows) {
     if (!row.username || !row.password_hash) continue;
-    if (isBcryptHash(row.password_hash)) continue;
-    await updateAdminUserPassword(row.id, bcrypt.hashSync(row.password_hash, 10));
-    log.WARN(`管理员 ${row.username} 的密码为明文，已自动转为 bcrypt 存储`);
-    converted += 1;
+
+    let hash = row.password_hash;
+    if (!isBcryptHash(hash)) {
+      hash = bcrypt.hashSync(hash, 10);
+      log.WARN(`管理员 ${row.username} 的 MySQL 密码为明文，已自动转为 bcrypt 存储`);
+    }
+
+    const local = exists.get(row.username);
+    if (local) {
+      // 已存在：以 MySQL 为准更新密码/昵称/状态
+      update.run(
+        hash,
+        row.display_name ?? null,
+        row.status === 0 ? 'disabled' : 'active',
+        row.username
+      );
+      updated += 1;
+    } else {
+      insert.run(
+        row.username,
+        hash,
+        'admin',
+        row.display_name ?? null,
+        row.status === 0 ? 'disabled' : 'active'
+      );
+      imported += 1;
+    }
   }
-  if (converted > 0) log.INFO(`admin_user 明文密码已转换 ${converted} 条`);
-  return converted;
+
+  if (imported > 0 || updated > 0) {
+    log.INFO(`已从 MySQL admin_user 同步：新增 ${imported} 个，更新 ${updated} 个管理员账号`);
+  }
+  return imported + updated;
 }
