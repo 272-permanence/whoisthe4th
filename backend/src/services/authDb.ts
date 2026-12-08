@@ -104,8 +104,8 @@ async function initSchema(): Promise<void> {
       sso_uid          VARCHAR(128) DEFAULT NULL,
       cert_fingerprint VARCHAR(128) DEFAULT NULL,
       last_login_at    DATETIME     DEFAULT NULL,
-      created_at       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      created_at       TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at       DATETIME     DEFAULT NULL,
       PRIMARY KEY (id),
       UNIQUE KEY uk_admin_user_username (username)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='后台账号（成员C）'
@@ -126,7 +126,7 @@ async function initSchema(): Promise<void> {
       sales          INT UNSIGNED  NOT NULL DEFAULT 0,
       status         TINYINT       NOT NULL DEFAULT 1,
       created_at     TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at     TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      updated_at     DATETIME      DEFAULT NULL,
       INDEX idx_product_category (category),
       INDEX idx_product_status (status),
       INDEX idx_product_like (like_count)
@@ -157,18 +157,36 @@ async function initSchema(): Promise<void> {
       extra_json MEDIUMTEXT   DEFAULT NULL,
       sort_order INT          NOT NULL DEFAULT 0,
       published  TINYINT      NOT NULL DEFAULT 1,
-      created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      created_at TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME      DEFAULT NULL,
       PRIMARY KEY (id),
       INDEX idx_content_type (type),
       INDEX idx_content_published (published)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='CMS 内容（成员C）'
   `);
 
+  await ensureUpdatedAtTriggers();
   await ensureAdminUserColumns();
   await normalizeAdminUserTypes();
   await bootstrapDefaultAdmin();
   logger.INFO('auth 模块 MySQL 表结构已就绪');
+}
+
+/** MySQL 5.5 双时间戳兼容：每张表只有一个 TIMESTAMP 带默认值，
+ *  updated_at 用 DATETIME + BEFORE UPDATE 触发器自动刷新 */
+async function ensureUpdatedAtTriggers(): Promise<void> {
+  const tables = ['admin_user', 'product', 'content'];
+  for (const table of tables) {
+    const triggerName = `trg_${table}_updated_at`;
+    await executeRawDdl(`DROP TRIGGER IF EXISTS ${triggerName}`);
+    await executeRawDdl(`
+      CREATE TRIGGER ${triggerName}
+      BEFORE UPDATE ON ${table}
+      FOR EACH ROW
+      SET NEW.updated_at = NOW()
+    `);
+  }
+  logger.INFO(`MySQL 5.5 兼容：${tables.join(', ')} 的 updated_at 触发器已就绪`);
 }
 
 /** 当前库里某张表的列名 → 数据类型（information_schema 替代 SQLite 的 PRAGMA table_info） */
