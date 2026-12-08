@@ -115,6 +115,7 @@ function isActive(to: string): boolean {
 
 <style scoped>
 .site-layout {
+  --site-text-muted: #657169;
   display: flex;
   flex-direction: column;
   min-height: 100vh;
@@ -198,7 +199,7 @@ function isActive(to: string): boolean {
   .site-brand__text small {
     font-size: 9px;
     letter-spacing: 1.6px;
-    color: var(--color-text-3);
+    color: var(--site-text-muted);
     white-space: nowrap;
   }
 
@@ -218,7 +219,7 @@ function isActive(to: string): boolean {
     padding: 7px 11px;
     border-radius: var(--radius-full);
     font-size: 13.5px;
-    color: var(--color-text-2);
+    color: var(--site-text-muted);
     text-decoration: none;
     white-space: nowrap;
     transition: color 0.15s, background 0.15s;
@@ -244,7 +245,7 @@ function isActive(to: string): boolean {
 
   .site-action-link {
     font-size: 13px;
-    color: var(--color-text-2);
+    color: var(--site-text-muted);
     text-decoration: none;
     white-space: nowrap;
   }
@@ -298,7 +299,7 @@ function isActive(to: string): boolean {
     padding: 20px 32px;
     border-top: 1px solid var(--color-border);
     background: var(--color-surface);
-    color: var(--color-text-3);
+    color: var(--site-text-muted);
     font-size: 12px;
     text-align: center;
   }

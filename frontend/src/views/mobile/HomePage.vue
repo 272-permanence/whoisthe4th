@@ -6,7 +6,7 @@
  */
 import { ref, computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
-import { showToast, showLoadingToast, closeToast } from 'vant';
+import { showToast } from 'vant';
 import {
   takePrefetchedHome,
   takePrefetchedHomeProducts,
@@ -34,7 +34,6 @@ const QUICK_KEEP = ['/interaction', '/lost-found', '/products'];
 const quickLinks = computed(() => quickEntries.value.filter((q) => QUICK_KEEP.includes(q.path)));
 
 async function loadHome() {
-  showLoadingToast({ message: '加载中...', forbidClick: true, duration: 0 });
   try {
     // 并行拉：home 聚合 + 商品列表（与商城同源）；优先复用 bootstrap 阶段的预取结果
     const [homeData, products] = await Promise.allSettled([
@@ -54,7 +53,6 @@ async function loadHome() {
   } catch (err) {
     showToast((err as Error).message || '首页加载失败');
   } finally {
-    closeToast();
     loading.value = false;
   }
 }
@@ -98,11 +96,28 @@ function themeLabel(theme: string) {
   return map[theme] ?? theme;
 }
 
-/** Banner 背景：有图用图，无图用色块/渐变 */
+/** 首页商品图使用已压缩的 WebP，避免下载远超展示尺寸的原始图片 */
+const PRODUCT_IMAGE_OVERRIDES: Record<string, string> = {
+  'https://lf-cdn.trae.com.cn/obj/trae-ai-image/page_image/ce1d4c6cebeee5179de1edb6ddeb40c4.jpeg': '/images/products/scenic-ticket.webp',
+};
+
+function productImage(url: string) {
+  const override = PRODUCT_IMAGE_OVERRIDES[url];
+  if (override) return override;
+  return url.startsWith('/images/products/') && url.endsWith('.png')
+    ? `${url.slice(0, -4)}.webp`
+    : url;
+}
+
+function bannerImage(url: string) {
+  return url.startsWith('/uploads/home/') && url.endsWith('.jpg')
+    ? `${url.slice(0, -4)}.webp`
+    : url;
+}
+
+/** Banner 底色；图片使用真实 img 标签，便于浏览器提前发现并设置加载优先级 */
 function slideStyle(b: HomeResponse['banners'][number]) {
-  return b.image
-    ? { backgroundImage: `url(${b.image})`, backgroundSize: 'cover', backgroundPosition: 'center' }
-    : { background: b.color || 'linear-gradient(135deg, #3F564B 0%, #6E8A7B 55%, #A9BDB0 100%)' };
+  return { background: b.color || 'linear-gradient(135deg, #3F564B 0%, #6E8A7B 55%, #A9BDB0 100%)' };
 }
 
 onMounted(loadHome);
@@ -119,8 +134,20 @@ onMounted(loadHome);
         :duration="600"
         show-indicator
       >
-        <van-swipe-item v-for="b in banners" :key="b.id">
-          <div class="home-hero__slide" :style="slideStyle(b)" />
+        <van-swipe-item v-for="(b, index) in banners" :key="b.id">
+          <div class="home-hero__slide" :style="slideStyle(b)">
+            <img
+              v-if="b.image"
+              class="home-hero__image"
+              :src="bannerImage(b.image)"
+              :alt="b.title || '西湖景区导览'"
+              width="960"
+              height="548"
+              :loading="index === 0 ? 'eager' : 'lazy'"
+              :fetchpriority="index === 0 ? 'high' : 'low'"
+              decoding="async"
+            />
+          </div>
         </van-swipe-item>
       </van-swipe>
       <div v-else class="home-hero__slide home-hero__slide--fallback" />
@@ -207,7 +234,16 @@ onMounted(loadHome);
           @click="goProduct(p.id)"
         >
           <div class="product-img">
-            <img v-if="p.image_url" :src="p.image_url" :alt="p.name" loading="lazy" />
+            <img
+              v-if="p.image_url"
+              :src="productImage(p.image_url)"
+              :alt="p.name"
+              width="512"
+              height="512"
+              loading="lazy"
+              decoding="async"
+              fetchpriority="low"
+            />
             <span v-else>🎁</span>
           </div>
           <div class="product-body">
@@ -283,6 +319,7 @@ onMounted(loadHome);
 
 <style scoped>
 .home-page {
+  --home-text-muted: #657169;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -323,6 +360,12 @@ onMounted(loadHome);
   background-size: cover;
   background-position: center;
 }
+.home-hero__image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
 .home-hero__slide--fallback {
   background:
     radial-gradient(circle at 82% 18%, rgba(255, 255, 255, 0.18) 0%, transparent 42%),
@@ -351,7 +394,7 @@ onMounted(loadHome);
   margin: 0;
   font-size: 11px;
   letter-spacing: 2.4px;
-  color: rgba(255, 255, 255, 0.75);
+  color: rgba(255, 255, 255, 0.9);
 }
 
 .home-hero__title {
@@ -366,7 +409,7 @@ onMounted(loadHome);
   margin: 0;
   font-size: 14px;
   line-height: 1.7;
-  color: rgba(255, 255, 255, 0.82);
+  color: rgba(255, 255, 255, 0.92);
 }
 
 .home-hero__actions {
@@ -414,7 +457,7 @@ onMounted(loadHome);
 }
 .hero-stat span {
   font-size: 11px;
-  color: rgba(255, 255, 255, 0.7);
+  color: rgba(255, 255, 255, 0.88);
 }
 
 /* ============ 快捷入口 ============ */
@@ -487,7 +530,7 @@ onMounted(loadHome);
 .home-section__head p {
   margin: 0;
   font-size: 12px;
-  color: var(--color-text-2);
+  color: var(--home-text-muted);
 }
 
 .section-more {
@@ -508,7 +551,7 @@ onMounted(loadHome);
   padding: 28px 0;
   text-align: center;
   font-size: 13px;
-  color: var(--color-text-3);
+  color: var(--home-text-muted);
 }
 
 /* ============ 商品 ============ */
@@ -566,22 +609,37 @@ onMounted(loadHome);
 .product-price {
   font-size: 15px;
   font-weight: 700;
-  color: var(--color-danger);
+  color: #A8453D;
 }
 .product-like {
   font-size: 11px;
-  color: var(--color-text-2);
+  color: var(--home-text-muted);
 }
 
 /* ============ 加载骨架（与终态同尺寸，防止 CLS） ============ */
 .skeleton {
-  background: linear-gradient(90deg, #efeeea 25%, #f7f6f2 37%, #efeeea 63%);
-  background-size: 400% 100%;
+  position: relative;
+  overflow: hidden;
+  background: #efeeea;
+}
+.skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.72), transparent);
+  transform: translateX(-100%);
   animation: skeleton-shimmer 1.4s ease infinite;
+  will-change: transform;
+  pointer-events: none;
 }
 @keyframes skeleton-shimmer {
-  0% { background-position: 100% 50%; }
-  100% { background-position: 0 50%; }
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton::after {
+    animation: none;
+  }
 }
 
 .skeleton-line {
@@ -649,7 +707,7 @@ onMounted(loadHome);
   flex-shrink: 0;
   font-family: var(--font-serif);
   font-size: 18px;
-  color: var(--color-text-3);
+  color: var(--home-text-muted);
   font-variant-numeric: tabular-nums;
 }
 
@@ -670,11 +728,11 @@ onMounted(loadHome);
 }
 .route-item__meta {
   font-size: 12px;
-  color: var(--color-text-2);
+  color: var(--home-text-muted);
 }
 .route-item__arrow,
 .poi-item__arrow {
-  color: var(--color-text-3);
+  color: var(--home-text-muted);
   flex-shrink: 0;
 }
 
