@@ -284,6 +284,7 @@ export async function listTrackedUserIds(days: number): Promise<Array<{ userId: 
      FROM operation_log
      WHERE http_method = 'CLICK'
        AND user_id IS NOT NULL
+       AND user_id != 0
        AND created_at >= DATE_SUB(NOW(), INTERVAL ${days} DAY)
      GROUP BY user_id
      ORDER BY event_count DESC
