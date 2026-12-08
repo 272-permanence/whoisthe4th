@@ -15,7 +15,7 @@ import {
   type HomeProduct,
 } from '../../api/home';
 import { useUserStore } from '../../stores/user';
-import { matchedFragment, safeHighlight, searchApi, type SearchHit, type SearchResult } from '../../api/search';
+import { matchedFragment, safeHighlight, searchApi, suggestApi, type SearchHit, type SearchResult } from '../../api/search';
 import { trackClick, trackLike, trackFavorite, trackShare, trackDwell } from '../../utils/track';
 
 const router = useRouter();
@@ -71,6 +71,7 @@ const searchTip = computed(() => {
 
 /** 提交搜索：智能检索 kind=product，同时按当前分类取基础列表用于卡片渲染 */
 async function doSearch() {
+  suggestions.value = [];
   const q = keyword.value.trim();
   if (!q) {
     resetSearch();
@@ -101,10 +102,36 @@ function resetSearch() {
   void load();
 }
 
-/** 清空关键词时自动恢复原始列表 */
+/** 联想候选：挂在 van-search 下方，不新增第二个搜索框 */
+const suggestions = ref<string[]>([]);
+let suggestTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** 输入变化：清空时恢复原列表，有内容时防抖取联想词 */
 watch(keyword, (value) => {
-  if (!value.trim() && searchResult.value) resetSearch();
+  if (suggestTimer) clearTimeout(suggestTimer);
+  const q = value.trim();
+  if (!q) {
+    suggestions.value = [];
+    if (searchResult.value) resetSearch();
+    return;
+  }
+  suggestTimer = setTimeout(() => {
+    suggestApi(q, 8, 'product')
+      .then((list) => {
+        suggestions.value = list.filter((item) => item && item !== q).slice(0, 8);
+      })
+      .catch(() => {
+        suggestions.value = [];
+      });
+  }, 200);
 });
+
+/** 点击联想词：回填并直接检索 */
+function pickSuggest(item: string) {
+  keyword.value = item;
+  suggestions.value = [];
+  void doSearch();
+}
 
 /** 切换分类：搜索态下按新分类重新检索，否则回原接口 */
 function selectCategory(name: string) {
@@ -227,12 +254,19 @@ onBeforeUnmount(() => {
     </header>
 
     <!-- 搜索入口（Vant 默认样式） -->
-    <van-search
-      v-model="keyword"
-      placeholder="搜索商品，如 明信片 / 茶糕"
-      @search="doSearch"
-      @clear="resetSearch"
-    />
+    <div class="search-wrap">
+      <van-search
+        v-model="keyword"
+        placeholder="搜索商品，如 明信片 / 茶糕"
+        @search="doSearch"
+        @clear="resetSearch"
+      />
+      <ul v-if="suggestions.length" class="suggest-list">
+        <li v-for="item in suggestions" :key="item" type="button" @click="pickSuggest(item)">
+          <van-icon name="search" />{{ item }}
+        </li>
+      </ul>
+    </div>
 
     <!-- 顶部分类筛选 -->
     <div class="cat-bar">
@@ -316,6 +350,44 @@ onBeforeUnmount(() => {
 .product-list-page {
   padding: 12px 12px 32px;
   background: var(--color-bg, #F7F6F2);
+}
+
+/* 联想下拉：从 van-search 下方展开，搜索框本身保持 Vant 默认样式 */
+.search-wrap {
+  position: relative;
+}
+
+.suggest-list {
+  position: absolute;
+  top: 46px;
+  left: 8px;
+  right: 8px;
+  z-index: 30;
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+  background: #fff;
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+}
+
+.suggest-list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 14px;
+  color: #323233;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.suggest-list li:active {
+  background: rgba(82, 111, 97, 0.08);
+}
+
+.suggest-list .van-icon {
+  color: #969799;
+  font-size: 14px;
 }
 
 .page-head {

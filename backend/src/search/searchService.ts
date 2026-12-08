@@ -116,7 +116,7 @@ export function productToDoc(product: Product): Record<string, unknown> & { id: 
 /** 把景点实体转换成 ES 文档 */
 export function poiToDoc(poi: PoiItem): Record<string, unknown> & { id: number } {
   const categoryLabel = String(poi.category ?? '');
-  const keywords = [poi.name, categoryLabel, poi.location ?? '', '西湖', '杭州', '景点', '导览'].filter(Boolean);
+  const keywords = [poi.name, categoryLabel, '西湖', '杭州', '景点', '导览'].filter(Boolean);
   return {
     id: poi.id,
     kind: 'poi',
@@ -150,7 +150,7 @@ export interface LostFoundItem {
 /** 把失物招领条目转换成 ES 文档 */
 export function lostFoundToDoc(item: LostFoundItem): Record<string, unknown> & { id: number } {
   const typeLabel = item.type === 'lost' ? '寻物启事' : '失物招领';
-  const keywords = [item.title, typeLabel, item.category, item.location ?? '', '失物', '招领'].filter(Boolean);
+  const keywords = [item.title, typeLabel, item.category, '失物', '招领'].filter(Boolean);
   return {
     id: item.id,
     kind: 'lost',

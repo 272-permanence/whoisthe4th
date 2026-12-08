@@ -9,7 +9,7 @@
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { listPois, type Poi } from '../api/poi';
-import { matchedFragment, safeHighlight, searchApi, type SearchHit, type SearchResult } from '../api/search';
+import { matchedFragment, safeHighlight, searchApi, suggestApi, type SearchHit, type SearchResult } from '../api/search';
 import { trackClick, trackDwell } from '../utils/track';
 
 const router = useRouter();
@@ -132,8 +132,39 @@ watch(keyword, (value) => {
   if (!value.trim() && searchResult.value) resetSearch();
 });
 
+/** 联想候选：挂在原搜索框下方，不新增第二个输入框 */
+const suggestions = ref<string[]>([]);
+let suggestTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** 输入时防抖请求联想词（200ms，避免每敲一个字都打 ES） */
+function onKeywordInput(): void {
+  if (suggestTimer) clearTimeout(suggestTimer);
+  const q = keyword.value.trim();
+  if (!q) {
+    suggestions.value = [];
+    return;
+  }
+  suggestTimer = setTimeout(() => {
+    suggestApi(q, 8, 'poi')
+      .then((list) => {
+        suggestions.value = list.filter((item) => item && item !== q).slice(0, 8);
+      })
+      .catch(() => {
+        suggestions.value = [];
+      });
+  }, 200);
+}
+
+/** 点击联想词：回填关键词并直接检索 */
+function pickSuggest(item: string): void {
+  keyword.value = item;
+  suggestions.value = [];
+  onSearch();
+}
+
 /** 回车或点搜索按钮（带埋点） */
 function onSearch(): void {
+  suggestions.value = [];
   trackClick('search', 'poi-search', {
     page: 'poi',
     keyword: keyword.value.trim(),
@@ -241,10 +272,16 @@ onBeforeUnmount(() => {
             v-model="keyword"
             type="search"
             placeholder="搜索景点名称或简介"
+            @input="onKeywordInput"
             @keyup.enter="onSearch"
           />
         </div>
         <button class="primary-btn" @click="onSearch">搜索</button>
+        <ul v-if="suggestions.length" class="suggest-list">
+          <li v-for="item in suggestions" :key="item" @mousedown.prevent="pickSuggest(item)">
+            <span class="suggest-icon">🔍</span>{{ item }}
+          </li>
+        </ul>
       </div>
       <div class="chips">
         <button
@@ -373,6 +410,42 @@ onBeforeUnmount(() => {
 .search-row {
   display: flex;
   gap: 8px;
+  position: relative;
+}
+
+/* 联想下拉：从原搜索框下方展开，不改动搜索框本身 */
+.suggest-list {
+  position: absolute;
+  top: 42px;
+  left: 0;
+  right: 80px;
+  z-index: 30;
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+}
+
+.suggest-list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  color: var(--color-text);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.suggest-list li:hover {
+  background: rgba(82, 111, 97, 0.08);
+}
+
+.suggest-icon {
+  font-size: 12px;
+  opacity: 0.6;
 }
 
 .search-box {

@@ -52,7 +52,6 @@ async function autoJoin(): Promise<void> {
       await connect('user', {
         nickname: info.displayName || info.username,
         userId: info.id,
-        token: userStore.token,
       });
     } else {
       // 未登录：匿名

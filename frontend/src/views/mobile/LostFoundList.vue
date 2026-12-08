@@ -10,7 +10,7 @@ import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
 import { useRouter } from 'vue-router';
 import { showToast, showConfirmDialog } from 'vant';
 import { getLostFoundList, updateLostFoundStatus, deleteLostFound, type LostFoundItem } from '../../api';
-import { matchedFragment, safeHighlight, searchApi, type SearchHit, type SearchResult } from '../../api/search';
+import { matchedFragment, safeHighlight, searchApi, suggestApi, type SearchHit, type SearchResult } from '../../api/search';
 
 const router = useRouter();
 
@@ -88,10 +88,36 @@ const esResult = ref<SearchResult | null>(null);
 const searchBase = ref<LostFoundItem[]>([]);
 const searchLoading = ref(false);
 
-/** 清空关键词时自动退出搜索态 */
+/** 联想候选：挂在原搜索浮层的输入框下方，不新增第二个输入框 */
+const suggestions = ref<string[]>([]);
+let suggestTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** 输入变化：清空时退出搜索态，有内容时防抖取联想词 */
 watch(searchKeyword, (value) => {
-  if (!value.trim() && esResult.value) resetSearch();
+  if (suggestTimer) clearTimeout(suggestTimer);
+  const q = value.trim();
+  if (!q) {
+    suggestions.value = [];
+    if (esResult.value) resetSearch();
+    return;
+  }
+  suggestTimer = setTimeout(() => {
+    suggestApi(q, 8, 'lost')
+      .then((list) => {
+        suggestions.value = list.filter((item) => item && item !== q).slice(0, 8);
+      })
+      .catch(() => {
+        suggestions.value = [];
+      });
+  }, 200);
 });
+
+/** 点击联想词：回填并直接检索 */
+function pickSuggest(item: string): void {
+  searchKeyword.value = item;
+  suggestions.value = [];
+  void doSearch();
+}
 
 /** 打开搜索面板时自动聚焦输入框 */
 watch(showSearch, (open) => {
@@ -157,6 +183,7 @@ function onTypeChange(type: string | number) {
 
 // 搜索：走 ES 智能检索（kind=lost），结果仍用原有卡片渲染
 async function doSearch() {
+  suggestions.value = [];
   const q = searchKeyword.value.trim();
   showSearch.value = false;
   if (!q) {
@@ -406,6 +433,11 @@ onBeforeUnmount(() => {
             @keyup.enter="doSearch"
           />
           <button class="search-pop__btn" type="button" @click="doSearch">搜索</button>
+          <ul v-if="suggestions.length" class="suggest-list">
+            <li v-for="item in suggestions" :key="item" @click="pickSuggest(item)">
+              <van-icon name="search" />{{ item }}
+            </li>
+          </ul>
         </div>
       </div>
     </div>
@@ -724,6 +756,41 @@ onBeforeUnmount(() => {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   box-shadow: 0 8px 24px rgba(48, 58, 53, 0.12);
+}
+
+/* 联想下拉：从搜索浮层输入框下方展开 */
+.suggest-list {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 41;
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 8px 24px rgba(48, 58, 53, 0.12);
+}
+
+.suggest-list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  color: var(--color-text);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.suggest-list li:active {
+  background: rgba(82, 111, 97, 0.08);
+}
+
+.suggest-list .van-icon {
+  color: var(--color-text-3);
+  font-size: 13px;
 }
 .search-pop__input {
   flex: 1;
