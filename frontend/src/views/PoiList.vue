@@ -6,10 +6,11 @@
  * @description 从 /api/v1/poi/list 动态读取景点数据，支持分类筛选、关键词搜索与详情弹窗。
  *              视觉遵循成员D 的《统一 UI 设计规范》：暖白底、墨绿主色、轻边框卡片。
  */
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { listPois, type Poi } from '../api/poi';
 import { safeHighlight, searchApi, type SearchHit, type SearchResult } from '../api/search';
+import { trackClick, trackDwell } from '../utils/track';
 
 const router = useRouter();
 
@@ -37,6 +38,7 @@ const activeCategory = ref('');
 const loading = ref(false);
 const errorMsg = ref('');
 const selected = ref<Poi | null>(null);
+const pageStartAt = ref(Date.now());
 
 /** 智能检索结果（null 表示非搜索态，继续走 /poi/list 原始数据） */
 const searchResult = ref<SearchResult | null>(null);
@@ -142,8 +144,33 @@ function onSearch(): void {
 function selectCategory(value: string): void {
   if (activeCategory.value === value) return;
   activeCategory.value = value;
+  trackClick(value || 'all', 'poi-category-filter', { page: 'poi' });
   if (searchResult.value) void submitSearch();
   else void loadPois();
+}
+
+/**
+ * 触发搜索（带埋点）
+ */
+function doSearch(): void {
+  trackClick('search', 'poi-search', {
+    page: 'poi',
+    keyword: keyword.value.trim(),
+    category: activeCategory.value || 'all',
+  });
+  void loadPois();
+}
+
+/**
+ * 打开景点详情弹窗
+ */
+function openPoiDetail(poi: Poi): void {
+  selected.value = poi;
+  trackClick(String(poi.id), 'poi', {
+    page: 'poi',
+    category: poi.category,
+    from: 'poi-card',
+  });
 }
 
 /**
@@ -161,12 +188,42 @@ function formatCoordinate(poi: Poi): string {
  * @param poi 景点
  */
 function goNavigate(poi: Poi): void {
+  trackClick(String(poi.id), 'poi', {
+    page: 'poi',
+    category: poi.category,
+    from: 'navigate-btn',
+  });
   selected.value = null;
   void router.push({ path: '/navigate', query: { dest: String(poi.id) } });
 }
 
+function goHome(): void {
+  trackClick('back-home', 'poi-page', { page: 'poi' });
+  void router.push('/');
+}
+
+function closeModal(): void {
+  if (selected.value) {
+    trackClick(String(selected.value.id), 'poi', {
+      page: 'poi',
+      category: selected.value.category,
+      from: 'close-modal',
+    });
+  }
+  selected.value = null;
+}
+
 onMounted(() => {
+  pageStartAt.value = Date.now();
   void loadPois();
+});
+
+onBeforeUnmount(() => {
+  const durationSec = (Date.now() - pageStartAt.value) / 1000;
+  trackDwell('poi-list', 'page', durationSec, {
+    page: 'poi',
+    category: activeCategory.value || 'all',
+  });
 });
 </script>
 
@@ -177,7 +234,7 @@ onMounted(() => {
         <h1>景点导览</h1>
         <p>西湖景区 POI 由后台统一维护，内容实时生效</p>
       </div>
-      <button class="ghost-btn" @click="router.push('/')">返回首页</button>
+      <button class="ghost-btn" @click="goHome">返回首页</button>
     </header>
 
     <div class="toolbar">
@@ -241,9 +298,9 @@ onMounted(() => {
     </template>
 
     <!-- 详情弹窗 -->
-    <div v-if="selected" class="modal-mask" @click.self="selected = null">
+    <div v-if="selected" class="modal-mask" @click.self="closeModal">
       <div class="modal">
-        <button class="close-btn" aria-label="关闭" @click="selected = null">
+        <button class="close-btn" aria-label="关闭" @click="closeModal">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M18 6 6 18" />
             <path d="m6 6 12 12" />
@@ -263,7 +320,7 @@ onMounted(() => {
           </div>
         </dl>
         <div class="modal-actions">
-          <button class="ghost-btn" @click="selected = null">关闭</button>
+          <button class="ghost-btn" @click="closeModal">关闭</button>
           <button
             class="primary-btn"
             :disabled="selected.longitude === null || selected.latitude === null"

@@ -4,7 +4,7 @@
  * @description 与商城列表/首页同源（/api/v1/home/products/:id），展示名称/价格/库存/描述/图片
  * @date 2026-12-01
  */
-import { ref, onMounted } from 'vue';
+import { ref, onMounted, onBeforeUnmount } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { showToast, showLoadingToast, closeToast } from 'vant';
 import {
@@ -14,6 +14,7 @@ import {
   type HomeProduct,
 } from '../../api/home';
 import { useUserStore } from '../../stores/user';
+import { trackClick, trackLike, trackFavorite, trackShare, trackDwell } from '../../utils/track';
 
 const route = useRoute();
 const router = useRouter();
@@ -24,6 +25,7 @@ const liked = ref(false);
 const favorited = ref(false);
 const likePending = ref(false);
 const favPending = ref(false);
+const pageStartAt = ref(Date.now());
 
 function uid() {
   return userStore.userInfo?.id ?? 'anonymous';
@@ -51,6 +53,11 @@ async function onLike() {
     const res = await toggleProductLike(product.value.id, uid());
     liked.value = res.liked;
     product.value.like_count = res.likeCount;
+    trackLike(String(product.value.id), 'product', {
+      category: product.value.category,
+      page: 'detail',
+      liked: res.liked,
+    });
   } catch (err) {
     showToast((err as Error).message || '操作失败');
   } finally {
@@ -65,6 +72,11 @@ async function onFavorite() {
     const res = await toggleProductFavorite(product.value.id, uid());
     favorited.value = res.favorited;
     product.value.favorite_count = res.favoriteCount;
+    trackFavorite(String(product.value.id), 'product', {
+      category: product.value.category,
+      page: 'detail',
+      favorited: res.favorited,
+    });
   } catch (err) {
     showToast((err as Error).message || '操作失败');
   } finally {
@@ -74,12 +86,21 @@ async function onFavorite() {
 
 function goCheckout() {
   if (!product.value) return;
+  trackClick(String(product.value.id), 'product', {
+    category: product.value.category,
+    page: 'detail',
+    from: 'buy-btn',
+  });
   router.push(`/checkout/${product.value.id}`);
 }
 
 /** 分享：优先系统分享面板，不支持时复制商品链接 */
 async function onShare() {
   if (!product.value) return;
+  trackShare(String(product.value.id), 'product', {
+    category: product.value.category,
+    page: 'detail',
+  });
   const url = `${window.location.origin}/shop/${product.value.id}`;
   const shareData = {
     title: product.value.name,
@@ -103,13 +124,37 @@ async function onShare() {
   }
 }
 
-onMounted(load);
+function goBack() {
+  if (product.value) {
+    trackClick(String(product.value.id), 'product', {
+      category: product.value.category,
+      page: 'detail',
+      from: 'back-btn',
+    });
+  }
+  router.back();
+}
+
+onMounted(() => {
+  pageStartAt.value = Date.now();
+  load();
+});
+
+onBeforeUnmount(() => {
+  const durationSec = (Date.now() - pageStartAt.value) / 1000;
+  const pid = product.value?.id ?? route.params.id ?? 'unknown';
+  const cat = product.value?.category;
+  trackDwell(String(pid), 'product', durationSec, {
+    page: 'detail',
+    category: cat,
+  });
+});
 </script>
 
 <template>
   <div class="product-detail" v-if="product?.name">
     <!-- 返回按钮 -->
-    <button class="back-btn" type="button" @click="router.back()">
+    <button class="back-btn" type="button" @click="goBack">
       <van-icon name="arrow-left" /> 返回
     </button>
 

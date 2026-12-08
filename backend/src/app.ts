@@ -51,11 +51,13 @@ import { getPaymentProvider } from './services/payment/index.js';
 
 // ========== 初始化函数 & 中间件 ==========
 import { initAnalyticsTables, closeDb } from './analytics/db.js';
+import { initUserProfileTable } from './analytics/profileService.js';
 import { initTables as initLostFoundTables } from './lostFound/db.js';
 import { initTables as initLogTables } from './services/logService.js';
 import { syncAdminAccountsFromMysql } from './services/authService.js';
 import { startLogQueueConsumer, stopLogQueueConsumer } from './services/logQueue.js';
 import { initRedis, closeRedis } from './common/redis.js';
+import { startJobScheduler, stopJobScheduler } from './jobs/scheduler.js';
 import { traceIdMiddleware } from './middleware/traceId.js';
 import { authMiddleware } from './middleware/auth.js';
 import { operationLogMiddleware } from './middleware/operationLog.js';
@@ -176,6 +178,15 @@ async function bootstrap(): Promise<void> {
       log.WARN(`管理员账号同步跳过（MySQL 不可用）: ${String(e)}`);
     }
 
+    // 画像表可用才启动定时任务，避免 MySQL 未启动时每 10 秒刷错误日志
+    let profileTableReady = false;
+    try {
+      await initUserProfileTable();
+      profileTableReady = true;
+    } catch (e) {
+      log.WARN(`user_profile 表初始化跳过（MySQL 不可用）: ${String(e)}`);
+    }
+
     // Redis 消息队列：连不上不影响启动，日志改为直写、大屏退回本机推送
     const redisReady = await initRedis();
     if (redisReady) {
@@ -187,6 +198,12 @@ async function bootstrap(): Promise<void> {
     void initSearchModule().catch((e) => {
       log.WARN(`ES 搜索模块初始化跳过: ${String(e)}`);
     });
+
+    if (profileTableReady) {
+      startJobScheduler();
+    } else {
+      log.WARN('MySQL 不可用，定时任务未启动');
+    }
 
     // 创建 HTTP server（Socket.IO 需要挂载在同一个 server 上）
     const server = http.createServer(app);
@@ -211,6 +228,7 @@ async function bootstrap(): Promise<void> {
 // 优雅关闭：先停消费者与定时器，再断开 Redis / MySQL
 async function shutdown(signal: string): Promise<void> {
   log.INFO(`收到 ${signal}，正在关闭服务...`);
+  stopJobScheduler();
   await stopLogQueueConsumer();
   await cleanupAnalytics();
   await closeRedis();

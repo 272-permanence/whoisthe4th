@@ -11,6 +11,7 @@ import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { closeToast, showLoadingToast, showToast } from 'vant';
 import { closeOrder, fetchOrder, mockNotifyPaid, type Order } from '../../api/order';
+import { trackClick } from '../../utils/track';
 
 const route = useRoute();
 const router = useRouter();
@@ -39,6 +40,13 @@ async function load() {
 async function confirmPay() {
   if (!order.value || paying.value) return;
   paying.value = true;
+  trackClick(String(order.value.product_id ?? ''), 'product', {
+    page: 'cashier',
+    from: 'confirm-pay',
+    orderNo: order.value.order_no,
+    amount: order.value.amount,
+    payMethod: payMethod.value,
+  });
   try {
     await mockNotifyPaid(order.value.order_no);
     router.replace(`/pay-result/${order.value.order_no}`);
@@ -51,6 +59,12 @@ async function confirmPay() {
 async function cancelPay() {
   if (!order.value || closing.value) return;
   closing.value = true;
+  trackClick(String(order.value.product_id ?? ''), 'product', {
+    page: 'cashier',
+    from: 'cancel-pay',
+    orderNo: order.value.order_no,
+    amount: order.value.amount,
+  });
   try {
     await closeOrder(order.value.order_no);
     router.replace(`/pay-result/${order.value.order_no}`);

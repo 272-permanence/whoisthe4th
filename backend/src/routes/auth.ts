@@ -31,6 +31,7 @@ const router = Router();
 
 /** 图形验证码在密码校验之前，防止被暴力撞库 */
 function assertCaptcha(captchaId?: string, captchaCode?: string): void {
+  if (process.env.CAPTCHA_SKIP === 'true') return; // 本地开发跳过验证码
   if (!captchaId || !captchaCode) throw new HttpError(400, ErrorCodeEnum.CAPTCHA_INVALID, '验证码必填');
   if (!verifyCaptcha(String(captchaId), String(captchaCode))) throw new HttpError(401, ErrorCodeEnum.CAPTCHA_INVALID, '验证码错误或已过期');
 }

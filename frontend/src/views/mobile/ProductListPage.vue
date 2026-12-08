@@ -5,7 +5,7 @@
  *              分类筛选由商品数据动态生成
  * @date 2026-12-01
  */
-import { ref, computed, onMounted, watch } from 'vue';
+import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { showLoadingToast, closeToast, showToast } from 'vant';
 import {
@@ -16,6 +16,7 @@ import {
 } from '../../api/home';
 import { useUserStore } from '../../stores/user';
 import { safeHighlight, searchApi, type SearchHit, type SearchResult } from '../../api/search';
+import { trackClick, trackLike, trackFavorite, trackShare, trackDwell } from '../../utils/track';
 
 const router = useRouter();
 const userStore = useUserStore();
@@ -26,6 +27,7 @@ const activeCat = ref('全部');
 const likedIds = ref<Set<number>>(new Set());
 const favIds = ref<Set<number>>(new Set());
 const pending = ref<Set<string>>(new Set());
+const pageStartAt = ref(Date.now());
 
 /** 搜索关键词（van-search 唯一入口） */
 const keyword = ref('');
@@ -136,7 +138,26 @@ async function load() {
 }
 
 function goDetail(id: number) {
+  const p = list.value.find((x) => x.id === id);
+  trackClick(String(id), 'product', {
+    category: p?.category,
+    page: 'list',
+    from: 'product-card',
+  });
   router.push(`/shop/${id}`);
+}
+
+function onShare(p: HomeProduct) {
+  const url = `${window.location.origin}/shop/${p.id}`;
+  if (navigator.share) {
+    navigator.share({ title: p.name, url }).catch(() => {});
+  } else {
+    navigator.clipboard.writeText(url).catch(() => {});
+  }
+  trackShare(String(p.id), 'product', {
+    category: p.category,
+    page: 'list',
+  });
 }
 
 async function onLike(p: HomeProduct) {
@@ -148,6 +169,11 @@ async function onLike(p: HomeProduct) {
     p.like_count = res.likeCount;
     if (res.liked) likedIds.value.add(p.id);
     else likedIds.value.delete(p.id);
+    trackLike(String(p.id), 'product', {
+      category: p.category,
+      page: 'list',
+      liked: res.liked,
+    });
   } catch (err) {
     showToast((err as Error).message || '操作失败');
   } finally {
@@ -164,6 +190,11 @@ async function onFavorite(p: HomeProduct) {
     p.favorite_count = res.favoriteCount;
     if (res.favorited) favIds.value.add(p.id);
     else favIds.value.delete(p.id);
+    trackFavorite(String(p.id), 'product', {
+      category: p.category,
+      page: 'list',
+      favorited: res.favorited,
+    });
   } catch (err) {
     showToast((err as Error).message || '操作失败');
   } finally {
@@ -171,7 +202,18 @@ async function onFavorite(p: HomeProduct) {
   }
 }
 
-onMounted(load);
+onMounted(() => {
+  pageStartAt.value = Date.now();
+  load();
+});
+
+onBeforeUnmount(() => {
+  const durationSec = (Date.now() - pageStartAt.value) / 1000;
+  trackDwell('shop-list', 'page', durationSec, {
+    page: 'list',
+    category: activeCat.value,
+  });
+});
 </script>
 
 <template>
@@ -199,7 +241,7 @@ onMounted(load);
         :key="c"
         :class="['cat-chip', { 'cat-chip--active': c === activeCat }]"
         type="button"
-        @click="selectCategory(c)"
+        @click="activeCat = c; trackClick(c, 'category-filter', { page: 'list' }); selectCategory(c)"
       >{{ c }}</button>
     </div>
 
@@ -253,7 +295,7 @@ onMounted(load);
               <van-icon :name="favIds.has(row.product.id) ? 'star' : 'star-o'" />
               <span>{{ row.product.favorite_count ?? 0 }}</span>
             </button>
-            <button class="act-btn" type="button"><van-icon name="share-o" /><span>分享</span></button>
+            <button class="act-btn" type="button" @click="onShare(p)"><van-icon name="share-o" /><span>分享</span></button>
           </div>
         </div>
       </div>

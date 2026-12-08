@@ -5,7 +5,14 @@
   "scripts": {
     "dev": "tsx watch src/app.ts",
     "build": "tsc",
-    "start": "node dist/app.js"
+    "start": "node dist/app.js",
+    "job:daily": "tsx src/jobs/run.ts daily",
+    "job:realtime": "tsx src/jobs/run.ts realtime",
+    "job:hot": "tsx src/jobs/run.ts hot",
+    "job:all": "tsx src/jobs/run.ts all",
+    "demo:seed": "tsx src/jobs/demoSeed.ts",
+    "demo:reset": "tsx src/jobs/demoReset.ts",
+    "demo:multi": "tsx src/jobs/demoMultiSeed.ts"
   },
   "dependencies": {
     "@alicloud/dypnsapi20170525": "^2.0.0",
@@ -25,6 +32,7 @@
     "mammoth": "^1.13.0",
     "multer": "^2.4.0",
     "mysql2": "^3.24.6",
+    "node-cron": "^4.6.0",
     "nodemailer": "^10.4.0",
     "pdf-parse": "^2.4.5",
     "pino": "^10.4.0",
@@ -39,6 +47,7 @@
     "@types/jsonwebtoken": "^9.0.10",
     "@types/multer": "^2.3.0",
     "@types/node": "^24.13.3",
+    "@types/node-cron": "^3.0.11",
     "@types/nodemailer": "^8.0.2",
     "tsx": "^4.20.5",
     "typescript": "^5.9.2"

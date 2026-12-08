@@ -15,8 +15,8 @@ const LOG_ENDPOINT = `${API_BASE_URL}/api/v1/logs/operation`;
 /** 埋点后端接口：错误日志 */
 const ERROR_LOG_ENDPOINT = `${API_BASE_URL}/api/v1/logs/error`;
 
-/** 支持的行为类型：点击 / 点赞 / 收藏 / 分享 / 停留 */
-export type TrackAction = 'click' | 'like' | 'favorite' | 'share' | 'dwell';
+/** 支持的行为类型：点击 / 点赞 / 收藏 / 分享 / 停留 / 购买 */
+export type TrackAction = 'click' | 'like' | 'favorite' | 'share' | 'dwell' | 'purchase';
 
 /** 每条埋点日志的通用结构 */
 export interface TrackLogPayload {
@@ -150,6 +150,20 @@ export function trackDwell(
     duration: Math.max(1, Math.round(durationSeconds)),
     ...extra,
   });
+}
+
+/**
+ * 购买转化（支付成功后调用，标记漏斗终点）
+ * @param resourceId  商品 ID
+ * @param resourceType 资源类型，如 'product'
+ * @param extra 建议带 quantity / amount / category / orderNo 等
+ */
+export function trackPurchase(
+  resourceId: string,
+  resourceType: string,
+  extra?: Record<string, unknown>,
+): void {
+  trackEvent('purchase', resourceId, resourceType, extra);
 }
 
 /**

@@ -5,9 +5,10 @@
  * @date 2026-12-01
  * @description 以服务端订单状态为准展示结果；待支付状态自动轮询等待回调入账。
  */
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { fetchOrder, type Order } from '../../api/order';
+import { trackClick, trackPurchase } from '../../utils/track';
 
 const route = useRoute();
 const router = useRouter();
@@ -20,6 +21,35 @@ let attempts = 0;
 const MAX_POLLS = 10;
 
 const amountText = computed(() => (order.value ? Number(order.value.amount).toFixed(2) : '0.00'));
+
+/** 门控：防止轮询重复上报购买埋点 */
+let hasReportedPurchase = false;
+
+watch(
+  () => order.value?.status,
+  (newStatus) => {
+    if (!order.value || hasReportedPurchase) return;
+    if (newStatus === 'paid') {
+      hasReportedPurchase = true;
+      trackPurchase(String(order.value.product_id ?? ''), 'product', {
+        page: 'pay-result',
+        orderNo: order.value.order_no,
+        quantity: order.value.quantity,
+        amount: order.value.amount,
+        productName: order.value.product_name,
+      });
+    } else if (newStatus === 'closed') {
+      hasReportedPurchase = true;
+      trackClick(String(order.value.product_id ?? ''), 'product', {
+        page: 'pay-result',
+        from: 'order-closed',
+        orderNo: order.value.order_no,
+        quantity: order.value.quantity,
+        amount: order.value.amount,
+      });
+    }
+  },
+);
 
 async function refresh() {
   try {

@@ -129,6 +129,7 @@ async function switchToAudit() {
 // ==================== 用户画像相关 ====================
 interface ProfileUser {
   userId: number;
+  username?: string | null;
   eventCount: number;
   lastActive: string;
 }
@@ -142,12 +143,30 @@ interface UserProfile {
   favoriteCount: number;
   shareCount: number;
   dwellCount: number;
+  purchaseCount: number;
+  totalPurchaseAmount: number;
   avgDwellSeconds: number;
   lastActiveAt: string | null;
   activeHours: number[];
   topTargets: { resourceType: string; resourceId: string; name: string; count: number }[];
+  categoryPreferences: { category: string; count: number }[];
   tags: { label: string; weight: number }[];
   recentEvents: { action: string; resourceType: string; resourceId: string; pagePath: string; createdAt: string }[];
+  realtime?: {
+    available: boolean;
+    windowMinutes?: number;
+    eventCount?: number;
+    clickCount?: number;
+    likeCount?: number;
+    favoriteCount?: number;
+    shareCount?: number;
+    dwellCount?: number;
+    purchaseCount?: number;
+    totalPurchaseAmount?: number;
+    avgDwellSeconds?: number;
+    topCategory?: string | null;
+    updatedAt?: string;
+  };
   updatedAt: string;
 }
 
@@ -219,7 +238,7 @@ function renderProfileCharts(): void {
       title: { text: '行为分布', left: 'center', textStyle: { color: '#fff', fontSize: 16 } },
       tooltip: { trigger: 'axis' },
       grid: { left: '3%', right: '4%', bottom: '3%', containLabel: true },
-      xAxis: { type: 'category', data: ['点击', '点赞', '收藏', '分享', '停留'], axisLabel: { color: '#ccc' } },
+      xAxis: { type: 'category', data: ['点击', '点赞', '收藏', '分享', '停留', '购买'], axisLabel: { color: '#ccc' } },
       yAxis: { type: 'value', axisLabel: { color: '#ccc' }, minInterval: 1 },
       series: [{
         type: 'bar',
@@ -230,6 +249,7 @@ function renderProfileCharts(): void {
           { value: data.favoriteCount, itemStyle: { color: '#faad14' } },
           { value: data.shareCount, itemStyle: { color: '#36cfc9' } },
           { value: data.dwellCount, itemStyle: { color: '#b37feb' } },
+          { value: data.purchaseCount, itemStyle: { color: '#ef5350' } },
         ],
       }],
     });
@@ -286,6 +306,7 @@ function actionLabel(action: string): string {
     favorite: '收藏',
     share: '分享',
     dwell: '停留',
+    purchase: '购买',
   };
   return map[action] ?? action;
 }
@@ -676,7 +697,7 @@ function resizeCharts() {
           :class="{ active: selectedUserId === user.userId }"
           @click="selectProfileUser(user.userId)"
         >
-          用户 #{{ user.userId }}<em>{{ user.eventCount }}</em>
+          {{ user.username || `用户 #${user.userId}` }}<em>{{ user.eventCount }}</em>
         </button>
         <span v-if="profileUsers.length === 0" class="profile-hint">
           暂无埋点数据，请先在移动端点几个景点、点赞或收藏
@@ -688,6 +709,22 @@ function resizeCharts() {
     </section>
 
     <p v-if="profileError" class="empty-tip">{{ profileError }}</p>
+
+    <section v-if="profile?.realtime?.available" class="realtime-strip">
+      <span class="rt-badge">实时</span>
+      <span class="rt-title">最近 {{ profile.realtime.windowMinutes }} 分钟</span>
+      <span>事件 <b>{{ profile.realtime.eventCount }}</b></span>
+      <span>点赞 <b>{{ profile.realtime.likeCount }}</b></span>
+      <span>收藏 <b>{{ profile.realtime.favoriteCount }}</b></span>
+      <span>分享 <b>{{ profile.realtime.shareCount }}</b></span>
+      <span>购买 <b>{{ profile.realtime.purchaseCount }}</b></span>
+      <span v-if="profile.realtime.totalPurchaseAmount">消费 <b>¥{{ profile.realtime.totalPurchaseAmount }}</b></span>
+      <span>停留均值 <b>{{ profile.realtime.avgDwellSeconds }}s</b></span>
+      <span v-if="profile.realtime.topCategory">偏好 <b>{{ profile.realtime.topCategory }}</b></span>
+    </section>
+    <p v-else-if="profile" class="profile-hint rt-empty">
+      实时特征由后台定时任务每 10 秒刷新，稍后点“刷新画像”查看
+    </p>
 
     <section v-if="profile" class="stat-cards profile-cards">
       <div class="card">
@@ -712,6 +749,11 @@ function resizeCharts() {
         <div class="card-value">{{ profile.shareCount }}</div>
       </div>
       <div class="card">
+        <div class="card-label">购买</div>
+        <div class="card-value">{{ profile.purchaseCount }}</div>
+        <div v-if="profile.totalPurchaseAmount > 0" class="card-sub">累计 ¥{{ profile.totalPurchaseAmount }}</div>
+      </div>
+      <div class="card">
         <div class="card-label">平均停留</div>
         <div class="card-value">{{ profile.avgDwellSeconds }}<span class="card-unit">秒</span></div>
         <div class="card-sub">停留 {{ profile.dwellCount }} 次</div>
@@ -734,6 +776,15 @@ function resizeCharts() {
             {{ tag.label }}<b>{{ tag.weight }}</b>
           </span>
         </div>
+
+        <template v-if="profile.categoryPreferences.length > 0">
+          <h3 class="audit-title tag-subtitle">品类偏好</h3>
+          <div class="tag-list">
+            <span v-for="item in profile.categoryPreferences" :key="item.category" class="tag-chip">
+              {{ item.category }}<b>{{ item.count }}</b>
+            </span>
+          </div>
+        </template>
 
         <h3 class="audit-title tag-subtitle">偏好对象 TOP</h3>
         <div v-if="profile.topTargets.length === 0" class="empty-tip">暂无偏好对象</div>
@@ -1078,6 +1129,43 @@ function resizeCharts() {
 .profile-hint {
   color: #8c8c8c;
   font-size: 13px;
+}
+
+.realtime-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 18px;
+  padding: 12px 18px;
+  margin-bottom: 18px;
+  border-radius: 10px;
+  border: 1px solid rgba(54, 207, 201, 0.35);
+  background: rgba(54, 207, 201, 0.08);
+  color: #d9d9d9;
+  font-size: 13px;
+}
+
+.realtime-strip b {
+  color: #36cfc9;
+  margin-left: 4px;
+}
+
+.rt-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #36cfc9;
+  color: #002329;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.rt-title {
+  color: #8ff5ef;
+  font-weight: 600;
+}
+
+.rt-empty {
+  margin-bottom: 18px;
 }
 
 .user-chip {

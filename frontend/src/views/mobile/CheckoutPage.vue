@@ -11,6 +11,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { closeToast, showLoadingToast, showToast } from 'vant';
 import { fetchHomeProductDetail, type HomeProduct } from '../../api/home';
 import { createOrder, startPayment } from '../../api/order';
+import { trackClick } from '../../utils/track';
 
 const route = useRoute();
 const router = useRouter();
@@ -39,6 +40,14 @@ async function onSubmit() {
   try {
     const order = await createOrder(product.value.id, quantity.value);
     const payment = await startPayment(order.order_no);
+    trackClick(String(product.value.id), 'product', {
+      category: product.value.category,
+      page: 'checkout',
+      from: 'submit-order',
+      quantity: quantity.value,
+      amount: order.amount,
+      orderNo: order.order_no,
+    });
     closeToast();
     // mock 返回站内收银台路由；真实渠道返回外部支付链接，统一跳转
     if (payment.payUrl.startsWith('/')) router.replace(payment.payUrl);
