@@ -34,9 +34,9 @@ const DEFAULT_DASHSCOPE_MODEL = 'qwen-plus';
 const DASHSCOPE_BASE_URL = 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions';
 /** 知识库默认向量模型（需与成员B 的 RAG 链路保持一致） */
 const DEFAULT_EMBEDDING_MODEL = 'bge-m3';
-/** MySQL 读写分离默认端口：主库负责写、从库负责读 */
-const DEFAULT_DB_MASTER_PORT = 3307;
-const DEFAULT_DB_SLAVE_PORT = 3307;
+/** MySQL 默认端口：全组统一单实例 3306，读写分离部署时用环境变量覆盖 */
+const DEFAULT_DB_MASTER_PORT = 3306;
+const DEFAULT_DB_SLAVE_PORT = 3306;
 /** Redis 消息队列默认地址（Memurai / Redis 7 兼容） */
 const DEFAULT_REDIS_URL = 'redis://127.0.0.1:6379';
 
