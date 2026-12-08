@@ -33,6 +33,14 @@ const form = ref({
   imageUrl: ''
 });
 
+/** 规范分类（与 sql/06_product_mysql_seed.sql 一致），避免自由输入产生近似分类 */
+const CATEGORY_OPTIONS = ['特产', '纪念品', '日用品', '食品', '文创'];
+const categoryOptions = computed(() => {
+  const cur = form.value.category;
+  // 编辑旧数据时保留其自定义分类，防止下拉框显示为空
+  return cur && !CATEGORY_OPTIONS.includes(cur) ? [cur, ...CATEGORY_OPTIONS] : CATEGORY_OPTIONS;
+});
+
 async function loadProducts() {
   loading.value = true;
   errorMsg.value = '';
@@ -185,7 +193,10 @@ onMounted(loadProducts);
         </div>
         <div class="form-row">
           <label>分类</label>
-          <input v-model="form.category" type="text" placeholder="如：文创/食品/门票" />
+          <select v-model="form.category">
+            <option value="">未分类</option>
+            <option v-for="c in categoryOptions" :key="c" :value="c">{{ c }}</option>
+          </select>
         </div>
         <div class="form-row">
           <label>图片 URL</label>
@@ -375,7 +386,8 @@ td.low {
 }
 
 .form-row input,
-.form-row textarea {
+.form-row textarea,
+.form-row select {
   width: 100%;
   box-sizing: border-box;
   padding: 10px 12px;
@@ -387,7 +399,8 @@ td.low {
 }
 
 .form-row input:focus,
-.form-row textarea:focus {
+.form-row textarea:focus,
+.form-row select:focus {
   border-color: #526F61;
 }
 

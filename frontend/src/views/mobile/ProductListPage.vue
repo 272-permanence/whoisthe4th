@@ -137,6 +137,7 @@ function pickSuggest(item: string) {
 function selectCategory(name: string) {
   if (activeCat.value === name) return;
   activeCat.value = name;
+  trackClick(name, 'category-filter', { page: 'list' });
   if (searchResult.value) void doSearch();
   else void load();
 }
@@ -275,7 +276,7 @@ onBeforeUnmount(() => {
         :key="c"
         :class="['cat-chip', { 'cat-chip--active': c === activeCat }]"
         type="button"
-        @click="activeCat = c; trackClick(c, 'category-filter', { page: 'list' }); selectCategory(c)"
+        @click="selectCategory(c)"
       >{{ c }}</button>
     </div>
 
