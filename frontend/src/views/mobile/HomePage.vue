@@ -13,10 +13,13 @@ import {
   type HomeResponse,
   type HomeProduct,
 } from '../../api/home';
+import { listPublishedContent, type ContentItem } from '../../api/content';
 
 const router = useRouter();
 
 const loading = ref(true);
+/** 景区公告（内容管理后台维护，游客端首页直接可见） */
+const announcements = ref<ContentItem[]>([]);
 const banners = ref<HomeResponse['banners']>([]);
 const quickEntries = ref<HomeResponse['quickEntries']>([]);
 const hotPois = ref<HomeResponse['hotPois']>([]);
@@ -47,6 +50,10 @@ async function loadHome() {
       takePrefetchedHomeProducts().then((list) => {
         hotProducts.value = list.slice(0, 4);
       }),
+      // 公告接口失败不影响首页其他区块
+      listPublishedContent('announcement').then((list) => {
+        announcements.value = list.slice(0, 3);
+      }).catch(() => []),
     ]);
     // home 整体失败但商品 OK → 静默，用户只看到商品区块
     void homeData; void products;
@@ -179,6 +186,26 @@ onMounted(loadHome);
           </div>
         </div>
       </div>
+    </section>
+
+    <!-- 景区公告：内容管理后台维护，点击进公告列表 -->
+    <section v-if="announcements.length" class="home-notice">
+      <van-icon name="volume-o" class="home-notice__icon" />
+      <div class="home-notice__body">
+        <span class="home-notice__label">景区公告</span>
+        <button
+          v-for="item in announcements"
+          :key="item.id"
+          type="button"
+          class="home-notice__item"
+          @click="router.push('/announcements')"
+        >
+          {{ item.title }}<span v-if="item.subtitle"> · {{ item.subtitle }}</span>
+        </button>
+      </div>
+      <button class="home-notice__more" type="button" @click="router.push('/announcements')">
+        更多 ›
+      </button>
     </section>
 
     <!-- 快捷入口（加载中用同尺寸骨架占位，避免异步数据到达后撑开布局导致 CLS） -->
@@ -458,6 +485,60 @@ onMounted(loadHome);
 .hero-stat span {
   font-size: 11px;
   color: rgba(255, 255, 255, 0.88);
+}
+
+/* ============ 景区公告 ============ */
+.home-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-left: 3px solid var(--color-primary);
+  border-radius: var(--radius-md);
+}
+.home-notice__icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--color-primary);
+  font-size: 18px;
+}
+.home-notice__body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+.home-notice__label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-primary);
+}
+.home-notice__item {
+  padding: 0;
+  background: none;
+  border: none;
+  text-align: left;
+  font-size: 13px;
+  color: var(--color-text);
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.home-notice__item:hover {
+  color: var(--color-primary);
+}
+.home-notice__more {
+  flex-shrink: 0;
+  padding: 2px 0;
+  background: none;
+  border: none;
+  font-size: 12px;
+  color: var(--color-primary);
+  cursor: pointer;
 }
 
 /* ============ 快捷入口 ============ */

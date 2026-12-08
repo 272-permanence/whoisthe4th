@@ -52,6 +52,13 @@ const menuGroups = computed<MenuGroup[]>(() => [
     ],
   },
   {
+    title: '景区资讯',
+    items: [
+      { icon: 'volume-o', label: '景区公告', desc: '最新通知与活动', onClick: () => router.push('/announcements') },
+      { icon: 'records', label: '景点文案', desc: '景点故事与介绍', onClick: () => router.push('/scenic-articles') },
+    ],
+  },
+  {
     title: '管理',
     hidden: !isAdmin.value,
     items: [

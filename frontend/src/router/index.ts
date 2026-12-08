@@ -75,6 +75,20 @@ const routes = [
         meta: { title: '路线详情' },
       },
 
+      // CMS 内容页（内容管理后台维护，公告 + 景点文案）
+      {
+        path: 'announcements',
+        name: 'announcement-list',
+        component: () => import('../views/mobile/AnnouncementList.vue'),
+        meta: { title: '景区公告' },
+      },
+      {
+        path: 'scenic-articles',
+        name: 'scenic-article-list',
+        component: () => import('../views/mobile/ScenicArticleList.vue'),
+        meta: { title: '景点文案' },
+      },
+
       // 商品（成员C 用户端：/shop 为准，/products 保留兼容）
       {
         path: 'shop/:id',

@@ -1,14 +1,12 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
-import { listPublishedContent, resolveImageUrl, type ContentItem } from '../api/content';
+import { listPublishedContent, type ContentItem } from '../api/content';
 
 const router = useRouter();
 
-const carousel = ref<ContentItem[]>([]);
 const announcements = ref<ContentItem[]>([]);
 const loading = ref(true);
-const activeSlide = ref(0);
 
 // 核心功能模块（未来可从 content/scenic 拉，当前保持前端导航用）
 const modules: { name: string; desc: string; path: string; color: string; icon: string; disabled?: boolean }[] = [
@@ -20,12 +18,7 @@ const modules: { name: string; desc: string; path: string; color: string; icon: 
 async function loadContent() {
   loading.value = true;
   try {
-    const [c, a] = await Promise.all([
-      listPublishedContent('carousel').catch(() => []),
-      listPublishedContent('announcement').catch(() => [])
-    ]);
-    carousel.value = c;
-    announcements.value = a;
+    announcements.value = await listPublishedContent('announcement').catch(() => []);
   } finally { loading.value = false; }
 }
 
@@ -34,26 +27,6 @@ onMounted(loadContent);
 
 <template>
   <div class="home">
-    <!-- 轮播 -->
-    <div v-if="carousel.length" class="carousel">
-      <div
-        v-for="(c, i) in carousel"
-        :key="c.id"
-        v-show="i === activeSlide"
-        class="slide"
-        :style="c.image_url ? { backgroundImage: `url(${resolveImageUrl(c.image_url)})` } : {}"
-      >
-        <div class="slide-overlay"></div>
-        <div class="slide-text">
-          <h2>{{ c.title }}</h2>
-          <p v-if="c.subtitle">{{ c.subtitle }}</p>
-        </div>
-      </div>
-      <div class="dots">
-        <button v-for="(_, i) in carousel" :key="i" :class="{ active: i === activeSlide }" @click="activeSlide = i" />
-      </div>
-    </div>
-
     <!-- 公告 -->
     <div v-if="announcements.length" class="announcement">
       <span class="ann-icon">📢</span>
@@ -87,17 +60,6 @@ onMounted(loadContent);
 .home { max-width: 900px; margin: 0 auto; padding: 40px 20px 60px; text-align: center; }
 h1 { font-size: 32px; margin: 20px 0 8px; color: #1a1a2e; }
 .subtitle { color: #666; margin-bottom: 36px; font-size: 14px; }
-
-/* 轮播 */
-.carousel { position: relative; width: 100%; height: 280px; border-radius: 14px; overflow: hidden; margin-bottom: 24px; }
-.slide { position: absolute; inset: 0; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); background-size: cover; background-position: center; }
-.slide-overlay { position: absolute; inset: 0; background: linear-gradient(to top, rgba(0,0,0,0.5), transparent); }
-.slide-text { position: absolute; bottom: 24px; left: 24px; right: 24px; text-align: left; color: #fff; z-index: 2; }
-.slide-text h2 { margin: 0 0 4px; font-size: 22px; }
-.slide-text p { margin: 0; font-size: 14px; opacity: 0.9; }
-.dots { position: absolute; bottom: 10px; right: 14px; display: flex; gap: 6px; z-index: 3; }
-.dots button { width: 8px; height: 8px; border-radius: 50%; background: rgba(255,255,255,0.5); border: none; cursor: pointer; padding: 0; }
-.dots button.active { background: #fff; }
 
 /* 公告 */
 .announcement {

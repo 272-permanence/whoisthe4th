@@ -18,7 +18,7 @@ import { createLogger } from '../common/logger.js';
 const logger = createLogger('auth-db');
 
 // ============ 内容管理（成员C 的 content/adminContent 路由使用） ============
-export type ContentType = 'carousel' | 'scenic' | 'route' | 'announcement' | 'about';
+export type ContentType = 'scenic' | 'announcement';
 
 // ============ 用户/商品（成员C 的 c-auth-product 分支） ============
 

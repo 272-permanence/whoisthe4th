@@ -21,7 +21,7 @@ interface ContentRow extends RowDataPacket {
   sort_order: number; published: number; created_at: string; updated_at: string;
 }
 
-const TYPES: ContentType[] = ['carousel', 'scenic', 'route', 'announcement', 'about'];
+const TYPES: ContentType[] = ['scenic', 'announcement'];
 
 /** 时间统一格式化成 YYYY-MM-DD HH:mm:ss 字符串，保持与迁移前（SQLite 文本时间）一致 */
 const CONTENT_COLUMNS = `id, type, title, subtitle, content, image_url, extra_json, sort_order, published,

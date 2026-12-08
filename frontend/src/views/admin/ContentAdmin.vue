@@ -2,7 +2,7 @@
 /**
  * @file 内容管理后台（成员C · 代搭，合并成员D 的 POI/路线 CRUD）
  * @description
- *   Tab 1：内容管理（C）—— 首页轮播、公告、景点文案、路线推荐文案、关于我们
+ *   Tab 1：内容管理（C）—— 公告、景点文案
  *   Tab 2：POI/路线（D）—— 景点坐标/描述 CRUD、路线途经点 CRUD
  *   图片上传走 C 的 /api/v1/admin/upload（静态托管 /uploads）
  * @author 第八组
@@ -28,13 +28,10 @@ const topTab = ref<TopTab>('content');
 
 // ================== Tab 1：内容管理（成员C）==================
 const CONTENT_TABS: { key: ContentType; label: string }[] = [
-  { key: 'carousel', label: '首页轮播' },
   { key: 'announcement', label: '公告' },
   { key: 'scenic', label: '景点文案' },
-  { key: 'route', label: '路线文案' },
-  { key: 'about', label: '关于我们' },
 ];
-const activeContentTab = ref<ContentType>('carousel');
+const activeContentTab = ref<ContentType>('announcement');
 const list = ref<ContentItem[]>([]);
 const loading = ref(false);
 const showForm = ref(false);

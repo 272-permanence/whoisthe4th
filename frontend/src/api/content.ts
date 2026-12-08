@@ -14,7 +14,7 @@ export interface ApiResult<T> {
   data: T;
 }
 
-export type ContentType = 'carousel' | 'scenic' | 'route' | 'announcement' | 'about';
+export type ContentType = 'scenic' | 'announcement';
 
 export interface ContentItem {
   id: number;
