@@ -134,8 +134,8 @@ router.post('/admin/reindex', requireAuth, requireRole('admin'), async (req: Req
   if (!requireEs(res)) return;
   try {
     const recreate = req.query.recreate === 'true';
-    await ensureIndices(recreate);
-    await Promise.all([ensureResultWindow(ES_INDEX), ensureResultWindow(ES_POI_INDEX), ensureResultWindow(ES_LOST_INDEX)]);
+    // 只重建三个业务索引：fullReindex 内部已处理删除/创建与深分页设置，
+    // 不能再调 ensureIndices(recreate)，否则会连带删除千万级压测索引 scenic_docs_v1
     const result = await fullReindex(recreate);
     res.json({ code: 0, message: 'ok', data: result });
   } catch (error) {
