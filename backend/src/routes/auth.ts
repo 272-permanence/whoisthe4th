@@ -11,14 +11,14 @@
  *  - registerLimiter：注册 1h 5 次/IP
  *  - 账号锁定：连续 5 次密码错误 → 锁 15min（内存 Map）
  */
-import { Router, type Request, type Response } from 'express';
+import { Router, type NextFunction, type Request, type Response } from 'express';
 import { login, register, getUserById, recordLoginFail, recordLoginSuccess, getLockSnapshot } from '../services/authService.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import { HttpError } from '../utils/httpError.js';
 import { ErrorCodeEnum } from '../constants/errorCodes.js';
 import { maskSingle } from '../utils/mask.js';
 import { saveLoginLog } from '../services/logService.js';
-import { getAuthDb } from '../services/authDb.js';
+import { usernameExists } from '../services/authDb.js';
 import { getLoggerInstance } from '../common/logger.js';
 import { verifyCaptcha } from '../services/captchaService.js';
 import {
@@ -28,6 +28,13 @@ import {
 } from '../middleware/rateLimit.js';
 
 const router = Router();
+
+/** Express 4 不自动捕获 async handler 的 throw，统一转给 app.ts 的错误中间件 */
+function wrap(fn: (req: Request, res: Response, next: NextFunction) => Promise<unknown>) {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    void fn(req, res, next).catch(next);
+  };
+}
 
 /** 图形验证码在密码校验之前，防止被暴力撞库 */
 function assertCaptcha(captchaId?: string, captchaCode?: string): void {
@@ -46,7 +53,7 @@ function realIp(req: Request): string {
  * 密码登录通道：图形验证码 FIRST → bcrypt → JWT
  * 反爬虫：IP 限流 + 账号锁定 + 登录失败 IP 计数器
  */
-router.post('/login', passwordLoginLimiter, loginFailIpLimiter, (req: Request, res: Response) => {
+router.post('/login', passwordLoginLimiter, loginFailIpLimiter, wrap(async (req: Request, res: Response) => {
   const { username, password, captchaId, captchaCode } = req.body ?? {};
   const pino = getLoggerInstance();
   const traceId = (req as Request & { traceId?: string }).traceId ?? 'no-trace-id';
@@ -68,7 +75,7 @@ router.post('/login', passwordLoginLimiter, loginFailIpLimiter, (req: Request, r
   // 图形验证码 FIRST —— 在密码 bcrypt 之前校验，防止撞库
   assertCaptcha(captchaId, captchaCode);
 
-  const result = login(String(username), String(password));
+  const result = await login(String(username), String(password));
   if ('error' in result) {
     const failReason = result.error;
     pino.warn({ traceId, ip, maskedUsername, failReason }, '登录失败');
@@ -117,28 +124,27 @@ router.post('/login', passwordLoginLimiter, loginFailIpLimiter, (req: Request, r
   }).catch(() => {});
 
   res.json({ code: 0, message: 'ok', data: result });
-});
+}));
 
 /**
  * GET /api/v1/auth/check-username/:username —— 用户名实时查重（注册体验优化）
  * 返回 { code: 0, data: { exists: boolean } }，nickname 不参与唯一性校验
  */
-router.get('/check-username/:username', (req: Request, res: Response) => {
+router.get('/check-username/:username', wrap(async (req: Request, res: Response) => {
   const name = String(req.params.username).trim();
   if (!name || name.length < 2) {
     res.json({ code: 0, message: 'ok', data: { exists: false } });
     return;
   }
-  const db = getAuthDb();
-  const row = db.prepare('SELECT 1 FROM admin_user WHERE username = ?').get(name);
-  res.json({ code: 0, message: 'ok', data: { exists: !!row } });
-});
+  const exists = await usernameExists(name);
+  res.json({ code: 0, message: 'ok', data: { exists } });
+}));
 
 /**
  * POST /api/v1/auth/register
  * 开放注册：只允许 user 角色，图形验证码 + IP 限流
  */
-router.post('/register', registerLimiter, (req: Request, res: Response) => {
+router.post('/register', registerLimiter, wrap(async (req: Request, res: Response) => {
   const { username, password, nickname, captchaId, captchaCode } = req.body ?? {};
   if (!username || !password) {
     throw new HttpError(400, ErrorCodeEnum.INVALID_PARAM, 'username / password 必填');
@@ -148,7 +154,7 @@ router.post('/register', registerLimiter, (req: Request, res: Response) => {
   }
   assertCaptcha(captchaId, captchaCode);
   // 开放注册强制 user 角色，管理员账号只能由已有管理员添加
-  const result = register(String(username), String(password), nickname ? String(nickname) : undefined);
+  const result = await register(String(username), String(password), nickname ? String(nickname) : undefined);
   if ('error' in result) {
     if (result.error === 'USERNAME_EXISTS') {
       throw new HttpError(409, ErrorCodeEnum.INVALID_PARAM, '用户名已存在');
@@ -156,14 +162,14 @@ router.post('/register', registerLimiter, (req: Request, res: Response) => {
     throw new HttpError(400, ErrorCodeEnum.INVALID_PARAM, result.error);
   }
   res.status(201).json({ code: 0, message: 'ok', data: result });
-});
+}));
 
 /** GET /api/v1/auth/me —— 获取当前登录用户 */
-router.get('/me', requireAuth, (req: Request, res: Response) => {
-  const user = getUserById(req.user!.uid);
+router.get('/me', requireAuth, wrap(async (req: Request, res: Response) => {
+  const user = await getUserById(req.user!.uid);
   if (!user) throw new HttpError(404, ErrorCodeEnum.INVALID_PARAM, '用户不存在');
   res.json({ code: 0, message: 'ok', data: user });
-});
+}));
 
 /**
  * GET /api/v1/auth/lock-debug —— 调试接口：查看当前所有账号锁定状态

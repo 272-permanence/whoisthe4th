@@ -50,9 +50,18 @@ const state: SyncStatus = {
 
 let timer: ReturnType<typeof setInterval> | null = null;
 
-/** 读取同步状态 */
-export function syncStatus(): SyncStatus {
-  return { ...state, pending: pendingCount(), stats: changeStats() };
+/** 读取同步状态（Outbox 统计来自 MySQL，异常时降级为 0，避免 /health 500） */
+export async function syncStatus(): Promise<SyncStatus> {
+  try {
+    return { ...state, pending: await pendingCount(), stats: await changeStats() };
+  } catch (error) {
+    return {
+      ...state,
+      pending: 0,
+      stats: {},
+      lastError: `变更日志统计失败：${error instanceof Error ? error.message : String(error)}`
+    };
+  }
 }
 
 /**
@@ -84,7 +93,7 @@ export async function fullReindex(recreateIndex = false): Promise<{
     body: JSON.stringify({ query: { term: { kind: 'product' } } })
   }).catch(() => undefined);
 
-  const products = listProducts();
+  const products = await listProducts();
   const docs = products.map((product) => productToDoc(product));
   const result = await bulkIndex(ES_INDEX, docs, 500);
 
@@ -122,7 +131,7 @@ export async function fullReindex(recreateIndex = false): Promise<{
 
 /** 消费一批变更日志并写入 ES */
 export async function syncPendingChanges(batchSize = 200): Promise<{ synced: number; failed: number }> {
-  const changes = takePendingChanges(batchSize);
+  const changes = await takePendingChanges(batchSize);
   if (changes.length === 0) return { synced: 0, failed: 0 };
 
   const doneIds: number[] = [];
@@ -139,8 +148,8 @@ export async function syncPendingChanges(batchSize = 200): Promise<{ synced: num
       failedIds.push(change.id);
     }
   }
-  markChanges(doneIds, 'done');
-  markChanges(failedIds, 'failed');
+  await markChanges(doneIds, 'done');
+  await markChanges(failedIds, 'failed');
 
   state.lastRunAt = new Date().toISOString();
   state.lastSynced = doneIds.length;

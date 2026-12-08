@@ -128,7 +128,7 @@ export function verifyEmailCode(email: string, code: string): boolean {
 }
 
 /** 邮箱验证码登录：首次登录自动建号 */
-export function loginByEmail(email: string): LoginOutcome {
+export async function loginByEmail(email: string): Promise<LoginOutcome> {
   const key = normalizeEmail(email);
   return loginByExternal('email', key, key.split('@')[0]);
 }
@@ -261,7 +261,7 @@ export function verifyPhoneCode(phone: string, code: string): boolean {
 }
 
 /** 手机号验证码登录：首次登录自动建号 */
-export function loginByPhone(phone: string): LoginOutcome {
+export async function loginByPhone(phone: string): Promise<LoginOutcome> {
   return loginByExternal('phone', phone.trim(), `手机用户${phone.trim().slice(-4)}`);
 }
 
@@ -365,11 +365,11 @@ export function simulateWechatScan(sceneId: string): boolean {
 }
 
 /** 模拟「手机确认登录」：生成登录态挂在会话上，等前端轮询领取 */
-export function simulateWechatConfirm(sceneId: string): LoginOutcome | null {
+export async function simulateWechatConfirm(sceneId: string): Promise<LoginOutcome | null> {
   const session = getSession(sceneId);
   if (!session) return null;
   if (session.status === 'expired' || session.status === 'confirmed') return { error: '二维码已失效，请刷新' };
-  const result = loginByExternal('wechat', MOCK_WECHAT_OPENID, MOCK_WECHAT_NICKNAME);
+  const result = await loginByExternal('wechat', MOCK_WECHAT_OPENID, MOCK_WECHAT_NICKNAME);
   if ('error' in result) return result;
   session.status = 'confirmed';
   session.login = result;
@@ -396,7 +396,7 @@ export function getSsoConfig(): { mode: 'mock' | 'real'; url: string; clientId: 
  * 统一认证票据换登录态
  * @param ticket 认证平台回调带回的票据（mock 模式可省略）
  */
-export function loginBySsoTicket(ticket?: string): LoginOutcome {
+export async function loginBySsoTicket(ticket?: string): Promise<LoginOutcome> {
   if (config.unified.sso.mode === 'real') {
     // 真实对接点：调用 SSO_ENDPOINT 校验 ticket，换取学号/工号
     return { error: '统一认证平台尚未配置，请在后端接入真实票据校验' };
@@ -412,11 +412,11 @@ export function loginBySsoTicket(ticket?: string): LoginOutcome {
  * @param file 用户上传的证书文件（内存态）
  * @returns 证书指纹与登录结果
  */
-export function loginByCertificate(file: {
+export async function loginByCertificate(file: {
   originalname: string;
   size: number;
   buffer: Buffer;
-}): { fingerprint: string; mock: boolean; login: LoginOutcome } {
+}): Promise<{ fingerprint: string; mock: boolean; login: LoginOutcome }> {
   // mock 校验：文件可读 + 非空 + 扩展名合法
   const ext = (file.originalname.split('.').pop() ?? '').toLowerCase();
   const allowed = ['cer', 'crt', 'pem', 'pfx', 'p12'];
@@ -434,6 +434,6 @@ export function loginByCertificate(file: {
   return {
     fingerprint,
     mock: config.unified.cert.mode === 'mock',
-    login: loginByExternal('cert', fingerprint, nickname)
+    login: await loginByExternal('cert', fingerprint, nickname)
   };
 }

@@ -7,7 +7,7 @@
  *              - 订单归属：登录用户按 uid，游客按 X-Client-Id（前端 localStorage 生成）
  *              - 支付成功只认「回调」（/api/v1/payments/...），前端永远改不了支付状态
  */
-import { Router, type Request, type Response } from 'express';
+import { Router, type NextFunction, type Request, type Response } from 'express';
 import { HttpError } from '../utils/httpError.js';
 import { ErrorCodeEnum } from '../constants/errorCodes.js';
 import {
@@ -23,6 +23,13 @@ import { getPaymentProvider } from '../services/payment/index.js';
 
 const router = Router();
 const provider = getPaymentProvider();
+
+/** Express 4 不自动捕获 async handler 的 throw，统一转给 app.ts 的错误中间件 */
+function wrap(fn: (req: Request, res: Response, next: NextFunction) => Promise<unknown>) {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    void fn(req, res, next).catch(next);
+  };
+}
 
 /** 订单归属键：登录用户 u:<uid>；游客 c:<clientId>（同一浏览器稳定） */
 function ownerKey(req: Request): string {
@@ -41,8 +48,8 @@ function rethrow(err: unknown): never {
 }
 
 /** 取订单并校验归属（admin 可查看/操作任意订单，其余只能操作自己的） */
-function mustGetOwnOrder(req: Request): Order {
-  const order = findOrderByNo(String(req.params.orderNo));
+async function mustGetOwnOrder(req: Request): Promise<Order> {
+  const order = await findOrderByNo(String(req.params.orderNo));
   if (!order) throw new HttpError(404, ErrorCodeEnum.NOT_FOUND, '订单不存在');
   const isAdmin = req.user?.role === 'admin';
   if (!isAdmin && order.owner_key !== ownerKey(req)) {
@@ -52,7 +59,7 @@ function mustGetOwnOrder(req: Request): Order {
 }
 
 /** 创建订单 */
-router.post('/', (req: Request, res: Response) => {
+router.post('/', wrap(async (req: Request, res: Response) => {
   const productId = Number((req.body as { productId?: unknown } | undefined)?.productId);
   const quantity = Number((req.body as { quantity?: unknown } | undefined)?.quantity ?? 1);
   if (!Number.isInteger(productId) || productId <= 0) {
@@ -62,38 +69,38 @@ router.post('/', (req: Request, res: Response) => {
     throw new HttpError(400, ErrorCodeEnum.INVALID_PARAM, '购买数量需在 1-99 之间');
   }
   try {
-    const order = createOrder({ ownerKey: ownerKey(req), productId, quantity, provider: provider.name });
+    const order = await createOrder({ ownerKey: ownerKey(req), productId, quantity, provider: provider.name });
     res.status(201).json({ code: 0, message: '下单成功', data: order });
   } catch (err) {
     rethrow(err);
   }
-});
+}));
 
 /** 我的订单列表 */
-router.get('/', (req: Request, res: Response) => {
-  res.json({ code: 0, message: 'ok', data: listOrdersByOwner(ownerKey(req)) });
-});
+router.get('/', wrap(async (req: Request, res: Response) => {
+  res.json({ code: 0, message: 'ok', data: await listOrdersByOwner(ownerKey(req)) });
+}));
 
 /** 订单详情（收银台/结果页查询，以服务端状态为准） */
-router.get('/:orderNo', (req: Request, res: Response) => {
-  const order = mustGetOwnOrder(req);
+router.get('/:orderNo', wrap(async (req: Request, res: Response) => {
+  const order = await mustGetOwnOrder(req);
   res.json({ code: 0, message: 'ok', data: order });
-});
+}));
 
 /** 发起支付：创建渠道支付单，返回收银台地址 */
 router.post('/:orderNo/pay', (req: Request, res: Response, next) => {
   void (async () => {
     try {
-      const order = mustGetOwnOrder(req);
+      const order = await mustGetOwnOrder(req);
       if (order.status === 'paid') throw new HttpError(409, ErrorCodeEnum.INVALID_PARAM, '订单已支付');
       if (order.status === 'closed') throw new HttpError(409, ErrorCodeEnum.INVALID_PARAM, '订单已关闭');
 
       const payment = await provider.createPayment(order);
-      attachProviderOrderId(order.order_no, payment.providerOrderId);
+      await attachProviderOrderId(order.order_no, payment.providerOrderId);
       res.json({
         code: 0,
         message: 'ok',
-        data: { payUrl: payment.payUrl, provider: provider.name, order: findOrderByNo(order.order_no) },
+        data: { payUrl: payment.payUrl, provider: provider.name, order: await findOrderByNo(order.order_no) },
       });
     } catch (err) {
       next(err);
@@ -102,13 +109,13 @@ router.post('/:orderNo/pay', (req: Request, res: Response, next) => {
 });
 
 /** 取消待支付订单 */
-router.post('/:orderNo/close', (req: Request, res: Response) => {
-  const order = mustGetOwnOrder(req);
+router.post('/:orderNo/close', wrap(async (req: Request, res: Response) => {
+  const order = await mustGetOwnOrder(req);
   try {
-    res.json({ code: 0, message: '订单已关闭', data: closeOrder(order.order_no) });
+    res.json({ code: 0, message: '订单已关闭', data: await closeOrder(order.order_no) });
   } catch (err) {
     rethrow(err);
   }
-});
+}));
 
 export default router;

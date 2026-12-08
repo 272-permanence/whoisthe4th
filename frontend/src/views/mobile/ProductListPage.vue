@@ -229,7 +229,7 @@ onBeforeUnmount(() => {
     <!-- 搜索入口（Vant 默认样式） -->
     <van-search
       v-model="keyword"
-      placeholder="搜索商品，如 冰箱贴 / 通票"
+      placeholder="搜索商品，如 明信片 / 茶糕"
       @search="doSearch"
       @clear="resetSearch"
     />

@@ -1,226 +1,29 @@
-﻿﻿﻿﻿/**
- * @file 成员C 专属数据库：auth.db
+/**
+ * @file 成员C 数据访问层：后台账号 admin_user / 商品 product / 点赞收藏 product_like / CMS 内容 content
  * @author 第八组（成员C）
- * @date 2026-11-03
- * @description 存放 admin_user（后台账户）、product（商品）两张表。
- *              与其他成员的 db 文件独立，迁移时只需替换这里的 getDb() 实现。
+ * @date 2026-11-03（初版 SQLite）/ 2026-12-08（迁移到 MySQL，全部改为异步）
+ * @description
+ *   1. 业务数据唯一来源 = MySQL（库 scenic_ai），复用 analytics/db.ts 的 master 连接池，本模块不再单独建池；
+ *   2. 所有导出函数返回 Promise，SQL 占位符仍为 ?，调用方必须 await；
+ *   3. 读写一律走主库：商品 / 账号写后必须立刻读到（新增商品后列表可见、改密码后立刻生效），
+ *      单实例部署时与从库无差别，主从部署时也避免复制延迟造成「写完读不到」；
+ *   4. 只做幂等建表 / 补列 / 改类型，不写死商品种子数据（商品基准由 sql/06_product_mysql_seed.sql 决定）；
+ *      仅当 admin_user 整表为空时补一个演示管理员，避免全新库无法登录后台。
  */
-import fs from 'node:fs';
-import path from 'node:path';
-import Database from 'better-sqlite3';
-import { fileURLToPath } from 'node:url';
+import bcrypt from 'bcryptjs';
+import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
+import { executeReadMaster, executeRawDdl, executeWrite, getMasterPool, type SqlParam } from '../analytics/db.js';
 import { createLogger } from '../common/logger.js';
 
 const logger = createLogger('auth-db');
 
-// ============ 内容管理（成员C的 content/adminContent 路由使用） ============
+// ============ 内容管理（成员C 的 content/adminContent 路由使用） ============
 export type ContentType = 'carousel' | 'scenic' | 'route' | 'announcement' | 'about';
 
-// ============ 用户/商品（成员C的 c-auth-product 分支） ============
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-// 成员C 的数据库：放到系统临时目录，绕开 backend 目录的锁问题
-// TODO: 生产环境改回 backend/data/auth.db
-const os = await import('node:os');
-const DB_PATH = path.resolve(os.tmpdir(), 'whoisthe4th-auth.db');
-const DB_DIR = path.dirname(DB_PATH);
-console.log('[auth-db] DB_PATH=', DB_PATH);
-
-let db: Database.Database | null = null;
-
-/** 获取 C 模块专属的 SQLite 数据库单例 */
-export function getAuthDb(): Database.Database {
-  if (!db) {
-    fs.mkdirSync(DB_DIR, { recursive: true });
-    db = new Database(DB_PATH);
-    // tsx 运行时 pragma WAL 会导致 SQLITE_CANTOPEN，auth.db 暂不开启 WAL
-    initTables(db);
-    seedDefaultAdmin(db);
-    seedDefaultProducts(db);
-    backfillProductImages(db);
-  }
-  return db;
-}
-
-/** 安全补列：SQLite 不支持 ALTER TABLE ADD COLUMN IF NOT EXISTS，需要手动检查 */
-function addColumnIfNotExists(db: Database.Database, table: string, column: string, ddl: string): void {
-  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
-  if (!cols.some(c => c.name === column)) {
-    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${ddl}`);
-  }
-}
-
-/** 初始化数据表（幂等） */
-function initTables(database: Database.Database): void {
-  database.exec(`
-    -- 后台用户表（含 role + status + 全部外部身份绑定列）
-    CREATE TABLE IF NOT EXISTS admin_user (
-      id            INTEGER PRIMARY KEY AUTOINCREMENT,
-      username      TEXT    NOT NULL UNIQUE,
-      password_hash TEXT    NOT NULL,
-      role          TEXT    NOT NULL DEFAULT 'user',
-      nickname      TEXT,
-      status        TEXT    NOT NULL DEFAULT 'active',
-      email         TEXT,
-      phone         TEXT,
-      wechat_openid TEXT,
-      sso_uid       TEXT,
-      cert_fingerprint TEXT,
-      created_at    DATETIME DEFAULT CURRENT_TIMESTAMP,
-      updated_at    DATETIME DEFAULT CURRENT_TIMESTAMP
-    );
-
-    CREATE INDEX IF NOT EXISTS idx_admin_user_username ON admin_user(username);
-    CREATE INDEX IF NOT EXISTS idx_admin_user_role     ON admin_user(role);
-
-    -- 商品表
-    CREATE TABLE IF NOT EXISTS product (
-      id           INTEGER PRIMARY KEY AUTOINCREMENT,
-      name         TEXT    NOT NULL,
-      description  TEXT,
-      price        REAL    NOT NULL DEFAULT 0,
-      stock        INTEGER NOT NULL DEFAULT 0,
-      category     TEXT,
-      image_url    TEXT,
-      created_at   DATETIME DEFAULT CURRENT_TIMESTAMP,
-      updated_at   DATETIME DEFAULT CURRENT_TIMESTAMP
-    );
-
-    CREATE INDEX IF NOT EXISTS idx_product_category ON product(category);
-    CREATE INDEX IF NOT EXISTS idx_product_name     ON product(name);
-
-    -- 商品点赞/收藏记录（同一用户对同一商品同一动作去重）
-    CREATE TABLE IF NOT EXISTS product_like (
-      id         INTEGER PRIMARY KEY AUTOINCREMENT,
-      product_id INTEGER NOT NULL,
-      user_id    TEXT    NOT NULL DEFAULT 'anonymous',
-      action     TEXT    NOT NULL,
-      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-      UNIQUE(product_id, user_id, action)
-    );
-
-    CREATE INDEX IF NOT EXISTS idx_product_like_pid ON product_like(product_id);
-
-    -- CMS 内容表（content / adminContent 路由使用）
-    CREATE TABLE IF NOT EXISTS content (
-      id          INTEGER PRIMARY KEY AUTOINCREMENT,
-      type        TEXT    NOT NULL,
-      title       TEXT    NOT NULL,
-      subtitle    TEXT,
-      content     TEXT,
-      image_url   TEXT,
-      extra_json  TEXT,
-      sort_order  INTEGER NOT NULL DEFAULT 0,
-      published   INTEGER NOT NULL DEFAULT 1,
-      created_at  DATETIME DEFAULT CURRENT_TIMESTAMP,
-      updated_at  DATETIME DEFAULT CURRENT_TIMESTAMP
-    );
-
-    CREATE INDEX IF NOT EXISTS idx_content_type      ON content(type);
-    CREATE INDEX IF NOT EXISTS idx_content_published ON content(published);
-  `);
-
-  // 对已存在的老库（队友之前的 auth.db）幂等补列
-  migrateSchema(database);
-}
-
-/** 对已存在的老库补列（队友 main 之前只做了账号密码，现在加统一认证外部身份列） */
-function migrateSchema(db: Database.Database): void {
-  addColumnIfNotExists(db, 'admin_user', 'status', "TEXT NOT NULL DEFAULT 'active'");
-  addColumnIfNotExists(db, 'admin_user', 'email', 'TEXT');
-  addColumnIfNotExists(db, 'admin_user', 'phone', 'TEXT');
-  addColumnIfNotExists(db, 'admin_user', 'wechat_openid', 'TEXT');
-  addColumnIfNotExists(db, 'admin_user', 'sso_uid', 'TEXT');
-  addColumnIfNotExists(db, 'admin_user', 'cert_fingerprint', 'TEXT');
-
-  // 商品互动字段（首页热度排序 + 点赞收藏持久化，全站唯一商品数据源 = SQLite）
-  addColumnIfNotExists(db, 'product', 'like_count', 'INTEGER NOT NULL DEFAULT 0');
-  addColumnIfNotExists(db, 'product', 'favorite_count', 'INTEGER NOT NULL DEFAULT 0');
-  addColumnIfNotExists(db, 'product', 'sales', 'INTEGER NOT NULL DEFAULT 0');
-  addColumnIfNotExists(db, 'product', 'status', 'INTEGER NOT NULL DEFAULT 1');
-
-  // SQLite UNIQUE 索引允许 NULL，一个用户可绑多个外部身份通道
-  try { db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_admin_user_email ON admin_user(email)'); } catch { /* 忽略 */ }
-  try { db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_admin_user_phone ON admin_user(phone)'); } catch { /* 忽略 */ }
-  try { db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_admin_user_wechat ON admin_user(wechat_openid)'); } catch { /* 忽略 */ }
-  try { db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_admin_user_sso ON admin_user(sso_uid)'); } catch { /* 忽略 */ }
-  try { db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_admin_user_cert ON admin_user(cert_fingerprint)'); } catch { /* 忽略 */ }
-}
-
-/** 首次启动时写入一个默认管理员（username=admin, password=admin123） */
-function seedDefaultAdmin(database: Database.Database): void {
-  const count = database.prepare('SELECT COUNT(*) AS c FROM admin_user').get() as { c: number };
-  if (count.c === 0) {
-    void (async () => {
-      const bcrypt = (await import('bcryptjs')).default;
-      const hash = bcrypt.hashSync('admin123', 10);
-      database
-        .prepare(
-          `INSERT INTO admin_user (username, password_hash, role, nickname) VALUES (?, ?, ?, ?)`
-        )
-        .run('admin', hash, 'admin', '超级管理员');
-      logger.INFO('已创建默认管理员账户 admin / admin123');
-    })();
-  }
-}
-
-/** 首次启动时写入一批示例商品（首页「特色商品」/ 商城 /shop / 后台商品管理共用这批数据） */
-function seedDefaultProducts(database: Database.Database): void {
-  const count = database.prepare('SELECT COUNT(*) AS c FROM product').get() as { c: number };
-  if (count.c > 0) return;
-
-  // 图片为前端本地静态资源（frontend/public/images/products/），不走外链图床
-  const rows = [
-    ['西湖龙井茶叶礼盒', '特级明前龙井 100g 礼盒装，适合伴手礼', 388.00, 200, '特产', '/images/products/longjing-tea.png', 42, 18, 76],
-    ['王星记扇子', '杭州老字号王星记真丝手绘折扇', 128.00, 500, '纪念品', '/images/products/wangxingji-fan.png', 23, 11, 132],
-    ['西湖绸伞', '杭州特色丝绸伞，西湖十景图案', 218.00, 150, '纪念品', '/images/products/silk-umbrella.png', 31, 15, 58],
-    ['张小泉剪刀套装', '百年老字号张小泉家用剪刀四件套', 99.00, 800, '日用品', '/images/products/scissors-set.png', 17, 6, 201],
-    ['龙井茶糕', '龙井绿茶风味传统糕点，伴手礼首选', 58.00, 300, '食品', '/images/products/tea-cake.png', 28, 9, 155],
-    ['西湖十景明信片', '手绘版西湖十景明信片套装 10张', 38.00, 1000, '文创', '/images/products/postcards.png', 15, 4, 312],
-  ] as const;
-
-  const stmt = database.prepare(
-    `INSERT INTO product (name, description, price, stock, category, image_url, like_count, favorite_count, sales)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  );
-  const insertMany = database.transaction(
-    (items: readonly (readonly [string, string, number, number, string, string, number, number, number])[]) => {
-      for (const row of items) stmt.run(...row);
-    }
-  );
-  insertMany(rows);
-  logger.INFO(`已写入 ${rows.length} 条示例商品 seed`);
-}
-
-/** 给没有图片的历史商品按分类补一张示意图（幂等，只补空值） */
-function backfillProductImages(database: Database.Database): void {
-  const categoryImages: Record<string, string> = {
-    文创: 'https://trae-api-cn.mchost.guru/api/ide/v1/text_to_image?prompt=%E6%99%AF%E5%8C%BA%E6%96%87%E5%88%9B%E5%95%86%E5%93%81%20%E5%86%B0%E7%AE%B1%E8%B4%B4%20%E6%98%8E%E4%BF%A1%E7%89%87%20%E6%96%87%E5%88%9B%E5%91%A8%E8%BE%B9&image_size=square_hd',
-    纪念: 'https://trae-api-cn.mchost.guru/api/ide/v1/text_to_image?prompt=%E6%99%AF%E5%8C%BA%E7%BA%AA%E5%BF%B5%E5%B8%81%20%E5%BE%BD%E7%AB%A0%20%E9%92%A5%E5%8C%99%E6%89%A3%20%E7%BA%AA%E5%BF%B5%E5%93%81&image_size=square_hd',
-    食品: 'https://trae-api-cn.mchost.guru/api/ide/v1/text_to_image?prompt=%E6%99%AF%E5%8C%BA%E7%89%B9%E4%BA%A7%20%E6%A1%82%E8%8A%B1%E7%B3%95%20%E8%8C%B6%E5%8F%B6%20%E7%A4%BC%E7%9B%92&image_size=square_hd',
-    票券: 'https://trae-api-cn.mchost.guru/api/ide/v1/text_to_image?prompt=%E6%99%AF%E5%8C%BA%E9%97%A8%E7%A5%A8%20%E9%80%9A%E7%A5%A8%20%E7%A5%A8%E5%88%B8&image_size=square_hd',
-  };
-  const stmt = database.prepare(
-    `UPDATE product SET image_url = ? WHERE category = ? AND (image_url IS NULL OR image_url = '')`
-  );
-  for (const [category, url] of Object.entries(categoryImages)) {
-    stmt.run(url, category);
-  }
-}
-
-/** 关闭数据库（测试用） */
-export function closeAuthDb(): void {
-  if (db) {
-    db.close();
-    db = null;
-  }
-}
-
-// ===================== admin_user 便捷函数 =====================
+// ============ 用户/商品（成员C 的 c-auth-product 分支） ============
 
 export type UserRole = 'admin' | 'user';
+export type UserStatus = 'active' | 'disabled';
 
 export interface AdminUser {
   id: number;
@@ -228,46 +31,15 @@ export interface AdminUser {
   password_hash: string;
   role: UserRole;
   nickname: string | null;
+  status: UserStatus;
+  email: string | null;
+  phone: string | null;
+  wechat_openid: string | null;
+  sso_uid: string | null;
+  cert_fingerprint: string | null;
   created_at: string;
   updated_at: string;
 }
-
-/** 按用户名查询（登录/注册时校验用） */
-export function findUserByUsername(username: string): AdminUser | null {
-  return getAuthDb()
-    .prepare('SELECT * FROM admin_user WHERE username = ?')
-    .get(username) as AdminUser | null;
-}
-
-/** 按 id 查询 */
-export function findUserById(id: number): AdminUser | null {
-  return getAuthDb().prepare('SELECT * FROM admin_user WHERE id = ?').get(id) as AdminUser | null;
-}
-
-/**
- * 新增用户
- * @returns 新插入行的 id
- */
-export function createUser(input: {
-  username: string;
-  passwordHash: string;
-  role?: UserRole;
-  nickname?: string;
-}): number {
-  const info = getAuthDb()
-    .prepare(
-      `INSERT INTO admin_user (username, password_hash, role, nickname) VALUES (?, ?, ?, ?)`
-    )
-    .run(
-      input.username,
-      input.passwordHash,
-      input.role ?? 'user',
-      input.nickname ?? null
-    );
-  return Number(info.lastInsertRowid);
-}
-
-// ===================== product 便捷函数 =====================
 
 export interface Product {
   id: number;
@@ -294,143 +66,633 @@ export interface ProductInput {
   imageUrl?: string;
 }
 
+/* =====================================================================
+ * 一、表结构初始化（幂等，进程内只跑一次）
+ * ===================================================================== */
+
+let schemaReady: Promise<void> | null = null;
+
+/**
+ * 确保 MySQL 侧表结构就绪（幂等）
+ * 失败时清空缓存，下次调用可重试；调用方直接 await 即可。
+ */
+export function ensureAuthSchema(): Promise<void> {
+  if (!schemaReady) {
+    schemaReady = initSchema().catch((error: unknown) => {
+      schemaReady = null;
+      throw error;
+    });
+  }
+  return schemaReady;
+}
+
+/** 建表 + 补列 + 改类型（全部幂等，不 DROP、不动已有数据） */
+async function initSchema(): Promise<void> {
+  // admin_user：MySQL 版已存在（rbac.sql），这里兜底建表并补齐外部身份列
+  await executeWrite(`
+    CREATE TABLE IF NOT EXISTS admin_user (
+      id               BIGINT       NOT NULL AUTO_INCREMENT,
+      username         VARCHAR(64)  NOT NULL,
+      password_hash    VARCHAR(255) NOT NULL,
+      display_name     VARCHAR(64)  DEFAULT NULL,
+      nickname         VARCHAR(64)  DEFAULT NULL,
+      role             VARCHAR(20)  NOT NULL DEFAULT 'user',
+      status           VARCHAR(20)  NOT NULL DEFAULT 'active',
+      email            VARCHAR(128) DEFAULT NULL,
+      phone            VARCHAR(32)  DEFAULT NULL,
+      wechat_openid    VARCHAR(128) DEFAULT NULL,
+      sso_uid          VARCHAR(128) DEFAULT NULL,
+      cert_fingerprint VARCHAR(128) DEFAULT NULL,
+      last_login_at    DATETIME     DEFAULT NULL,
+      created_at       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      PRIMARY KEY (id),
+      UNIQUE KEY uk_admin_user_username (username)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='后台账号（成员C）'
+  `);
+
+  // product：与 sql/04_product_like.sql 保持一致，已存在时跳过
+  await executeWrite(`
+    CREATE TABLE IF NOT EXISTS product (
+      id             INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+      name           VARCHAR(200) NOT NULL,
+      description    MEDIUMTEXT    NULL,
+      price          DECIMAL(10,2) NOT NULL DEFAULT 0,
+      stock          INT UNSIGNED  NOT NULL DEFAULT 0,
+      category       VARCHAR(100)  NULL,
+      image_url      VARCHAR(500)  NULL,
+      like_count     INT UNSIGNED  NOT NULL DEFAULT 0,
+      favorite_count INT UNSIGNED  NOT NULL DEFAULT 0,
+      sales          INT UNSIGNED  NOT NULL DEFAULT 0,
+      status         TINYINT       NOT NULL DEFAULT 1,
+      created_at     TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at     TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      INDEX idx_product_category (category),
+      INDEX idx_product_status (status),
+      INDEX idx_product_like (like_count)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='商品表（首页展示 + 点赞收藏持久化）'
+  `);
+
+  await executeWrite(`
+    CREATE TABLE IF NOT EXISTS product_like (
+      id         BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+      product_id INT UNSIGNED NOT NULL,
+      user_id    VARCHAR(100) NOT NULL DEFAULT 'anonymous',
+      action     ENUM('like','favorite') NOT NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE KEY uk_product_user_action (product_id, user_id, action),
+      INDEX idx_product_id (product_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='商品点赞/收藏记录（去重 + 持久化）'
+  `);
+
+  // content：MySQL 侧原本没有这张表，等价迁移自 SQLite 版 DDL
+  await executeWrite(`
+    CREATE TABLE IF NOT EXISTS content (
+      id         BIGINT       NOT NULL AUTO_INCREMENT,
+      type       VARCHAR(32)  NOT NULL,
+      title      VARCHAR(255) NOT NULL,
+      subtitle   VARCHAR(255) DEFAULT NULL,
+      content    MEDIUMTEXT   DEFAULT NULL,
+      image_url  VARCHAR(500) DEFAULT NULL,
+      extra_json MEDIUMTEXT   DEFAULT NULL,
+      sort_order INT          NOT NULL DEFAULT 0,
+      published  TINYINT      NOT NULL DEFAULT 1,
+      created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      PRIMARY KEY (id),
+      INDEX idx_content_type (type),
+      INDEX idx_content_published (published)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='CMS 内容（成员C）'
+  `);
+
+  await ensureAdminUserColumns();
+  await normalizeAdminUserTypes();
+  await bootstrapDefaultAdmin();
+  logger.INFO('auth 模块 MySQL 表结构已就绪');
+}
+
+/** 当前库里某张表的列名 → 数据类型（information_schema 替代 SQLite 的 PRAGMA table_info） */
+async function listColumns(table: string): Promise<Map<string, string>> {
+  const rows = await executeReadMaster<RowDataPacket[]>(
+    `SELECT COLUMN_NAME AS column_name, DATA_TYPE AS data_type
+       FROM information_schema.COLUMNS
+      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?`,
+    [table]
+  );
+  return new Map(rows.map((row) => [String(row.column_name).toLowerCase(), String(row.data_type).toLowerCase()]));
+}
+
+/** 幂等补列（MySQL 不支持 ADD COLUMN IF NOT EXISTS，先查 information_schema） */
+async function addColumnIfMissing(table: string, column: string, ddl: string): Promise<void> {
+  const columns = await listColumns(table);
+  if (columns.has(column)) return;
+  await executeRawDdl(`ALTER TABLE ${table} ADD COLUMN ${column} ${ddl}`);
+  logger.INFO(`admin_user 补列 ${column}`);
+}
+
+/** 索引是否已存在 */
+async function indexExists(table: string, index: string): Promise<boolean> {
+  const rows = await executeReadMaster<RowDataPacket[]>(
+    `SELECT 1 FROM information_schema.STATISTICS
+      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ? LIMIT 1`,
+    [table, index]
+  );
+  return rows.length > 0;
+}
+
+/** 幂等建唯一索引（外部身份一个用户一个通道只能绑一次） */
+async function addUniqueIndexIfMissing(table: string, index: string, columns: string): Promise<void> {
+  if (await indexExists(table, index)) return;
+  await executeRawDdl(`ALTER TABLE ${table} ADD UNIQUE KEY ${index} (${columns})`);
+  logger.INFO(`admin_user 补唯一索引 ${index}`);
+}
+
+/** 补齐统一认证用到的外部身份列（老库只有 username / password_hash） */
+async function ensureAdminUserColumns(): Promise<void> {
+  await addColumnIfMissing('admin_user', 'nickname', "VARCHAR(64) DEFAULT NULL COMMENT '显示名称'");
+  await addColumnIfMissing('admin_user', 'email', "VARCHAR(128) DEFAULT NULL COMMENT '邮箱通道'");
+  await addColumnIfMissing('admin_user', 'phone', "VARCHAR(32) DEFAULT NULL COMMENT '手机号通道'");
+  await addColumnIfMissing('admin_user', 'wechat_openid', "VARCHAR(128) DEFAULT NULL COMMENT '微信 openid'");
+  await addColumnIfMissing('admin_user', 'sso_uid', "VARCHAR(128) DEFAULT NULL COMMENT '统一认证学号/工号'");
+  await addColumnIfMissing('admin_user', 'cert_fingerprint', "VARCHAR(128) DEFAULT NULL COMMENT '证书指纹'");
+
+  await addUniqueIndexIfMissing('admin_user', 'uk_admin_user_email', 'email');
+  await addUniqueIndexIfMissing('admin_user', 'uk_admin_user_phone', 'phone');
+  await addUniqueIndexIfMissing('admin_user', 'uk_admin_user_wechat', 'wechat_openid');
+  await addUniqueIndexIfMissing('admin_user', 'uk_admin_user_sso', 'sso_uid');
+  await addUniqueIndexIfMissing('admin_user', 'uk_admin_user_cert', 'cert_fingerprint');
+
+  // 老库用 display_name 存显示名，这里回填到 nickname（幂等，不覆盖已有 nickname）
+  await executeWrite(
+    `UPDATE admin_user SET nickname = display_name
+      WHERE (nickname IS NULL OR nickname = '') AND display_name IS NOT NULL AND display_name <> ''`
+  );
+}
+
+/**
+ * 统一 role / status 的存储类型（幂等）
+ * - role：enum('admin','operator') → VARCHAR(20) DEFAULT 'user'（代码会写 user / operator / admin）
+ * - status：tinyint(1) → VARCHAR(20) DEFAULT 'active'（登录判断读的是 status === 'disabled'）
+ */
+async function normalizeAdminUserTypes(): Promise<void> {
+  const columns = await listColumns('admin_user');
+
+  if (columns.get('role') !== 'varchar') {
+    await executeRawDdl(
+      "ALTER TABLE admin_user MODIFY COLUMN role VARCHAR(20) NOT NULL DEFAULT 'user' COMMENT '角色：admin / operator / user'"
+    );
+    logger.INFO('admin_user.role 已改为 VARCHAR(20)');
+  }
+
+  if (columns.get('status') !== 'varchar') {
+    await executeRawDdl(
+      "ALTER TABLE admin_user MODIFY COLUMN status VARCHAR(20) NOT NULL DEFAULT 'active' COMMENT '账号状态：active / disabled'"
+    );
+    logger.INFO('admin_user.status 已改为 VARCHAR(20)');
+  }
+
+  // 类型改造后把历史 1/0 归一成 active/disabled（幂等：已是文本值的不会被改动）
+  await executeWrite(
+    `UPDATE admin_user
+        SET status = CASE
+          WHEN status IN ('1') THEN 'active'
+          WHEN status IN ('0') THEN 'disabled'
+          WHEN status IS NULL OR status = '' THEN 'active'
+          ELSE status
+        END`
+  );
+}
+
+/**
+ * 全新库兜底：admin_user 整表为空时补一个演示管理员（admin / admin123）
+ * 已有账号时不做任何覆盖，商品数据一律来自 sql/06_product_mysql_seed.sql，不在代码里灌种子。
+ */
+async function bootstrapDefaultAdmin(): Promise<void> {
+  const rows = await executeReadMaster<RowDataPacket[]>('SELECT COUNT(*) AS c FROM admin_user');
+  if (Number(rows[0]?.c ?? 0) > 0) return;
+  const hash = bcrypt.hashSync('admin123', 10);
+  await executeWrite(
+    `INSERT INTO admin_user (username, password_hash, role, nickname, status) VALUES (?, ?, 'admin', ?, 'active')`,
+    ['admin', hash, '超级管理员']
+  );
+  logger.INFO('admin_user 为空，已创建默认管理员 admin / admin123');
+}
+
+/**
+ * 关闭认证库（兼容旧调用点）
+ * 连接池由 analytics/db.ts 统一创建与关闭（app.ts 的 closeDb），本模块不再持有独立连接，
+ * 因此这里只做占位，保证调用点 / 测试脚本不会因为缺少导出而报错。
+ */
+export async function closeAuthDb(): Promise<void> {
+  logger.INFO('closeAuthDb 已调用：连接池由 analytics/db 统一管理，无需单独关闭');
+}
+
+/* =====================================================================
+ * 二、行 → 领域对象（DECIMAL / DATETIME 转换）
+ * ===================================================================== */
+
+/** mysql2 默认把 DATETIME 映射成 Date，这里统一转成 YYYY-MM-DD HH:mm:ss */
+function toDateTime(value: Date | string | null | undefined): string {
+  if (!value) return '';
+  if (typeof value === 'string') return value;
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())} ${pad(value.getHours())}:${pad(value.getMinutes())}:${pad(value.getSeconds())}`;
+}
+
+/** 角色归一：operator（运营）在旧链路里等价管理员，其余一律 user */
+function normalizeRole(value: unknown): UserRole {
+  const role = String(value ?? '').toLowerCase();
+  return role === 'admin' || role === 'operator' ? 'admin' : 'user';
+}
+
+/** 状态归一：兼容 tinyint(1) 时代的 0/1 与文本 disabled */
+function normalizeStatus(value: unknown): UserStatus {
+  const status = String(value ?? '').toLowerCase();
+  return status === 'disabled' || status === '0' || status === 'false' ? 'disabled' : 'active';
+}
+
+interface AdminUserRow extends RowDataPacket {
+  id: number;
+  username: string;
+  password_hash: string;
+  role: string | null;
+  nickname: string | null;
+  display_name?: string | null;
+  status: string | number | null;
+  email: string | null;
+  phone: string | null;
+  wechat_openid: string | null;
+  sso_uid: string | null;
+  cert_fingerprint: string | null;
+  created_at: Date | string | null;
+  updated_at: Date | string | null;
+}
+
+const USER_COLUMNS =
+  'id, username, password_hash, role, nickname, status, email, phone, wechat_openid, sso_uid, cert_fingerprint, created_at, updated_at';
+
+function toAdminUser(row: AdminUserRow): AdminUser {
+  return {
+    id: Number(row.id),
+    username: row.username,
+    password_hash: row.password_hash ?? '',
+    role: normalizeRole(row.role),
+    nickname: row.nickname ?? row.display_name ?? null,
+    status: normalizeStatus(row.status),
+    email: row.email ?? null,
+    phone: row.phone ?? null,
+    wechat_openid: row.wechat_openid ?? null,
+    sso_uid: row.sso_uid ?? null,
+    cert_fingerprint: row.cert_fingerprint ?? null,
+    created_at: toDateTime(row.created_at),
+    updated_at: toDateTime(row.updated_at)
+  };
+}
+
+interface ProductRow extends RowDataPacket {
+  id: number;
+  name: string;
+  description: string | null;
+  price: string | number;
+  stock: number;
+  category: string | null;
+  image_url: string | null;
+  like_count: number | null;
+  favorite_count: number | null;
+  sales: number | null;
+  status: number | null;
+  created_at: Date | string | null;
+  updated_at: Date | string | null;
+}
+
+const PRODUCT_COLUMNS =
+  'id, name, description, price, stock, category, image_url, like_count, favorite_count, sales, status, created_at, updated_at';
+
+function toProduct(row: ProductRow): Product {
+  return {
+    id: Number(row.id),
+    name: row.name,
+    description: row.description ?? null,
+    price: Number(row.price ?? 0),
+    stock: Number(row.stock ?? 0),
+    category: row.category ?? null,
+    image_url: row.image_url ?? null,
+    like_count: Number(row.like_count ?? 0),
+    favorite_count: Number(row.favorite_count ?? 0),
+    sales: Number(row.sales ?? 0),
+    status: row.status === null ? 1 : Number(row.status),
+    created_at: toDateTime(row.created_at),
+    updated_at: toDateTime(row.updated_at)
+  };
+}
+
+/* =====================================================================
+ * 三、admin_user 便捷函数
+ * ===================================================================== */
+
+/** 按用户名查询（登录/注册时校验用） */
+export async function findUserByUsername(username: string): Promise<AdminUser | null> {
+  await ensureAuthSchema();
+  const rows = await executeReadMaster<AdminUserRow[]>(
+    `SELECT ${USER_COLUMNS} FROM admin_user WHERE username = ? LIMIT 1`,
+    [username]
+  );
+  return rows.length > 0 ? toAdminUser(rows[0]) : null;
+}
+
+/** 按 id 查询 */
+export async function findUserById(id: number): Promise<AdminUser | null> {
+  await ensureAuthSchema();
+  const rows = await executeReadMaster<AdminUserRow[]>(
+    `SELECT ${USER_COLUMNS} FROM admin_user WHERE id = ? LIMIT 1`,
+    [id]
+  );
+  return rows.length > 0 ? toAdminUser(rows[0]) : null;
+}
+
+/** 用户名是否已占用（注册 / 查重接口用） */
+export async function usernameExists(username: string): Promise<boolean> {
+  await ensureAuthSchema();
+  const rows = await executeReadMaster<RowDataPacket[]>(
+    'SELECT 1 FROM admin_user WHERE username = ? LIMIT 1',
+    [username]
+  );
+  return rows.length > 0;
+}
+
+/**
+ * 新增用户
+ * @returns 新插入行的 id
+ */
+export async function createUser(input: {
+  username: string;
+  passwordHash: string;
+  role?: UserRole;
+  nickname?: string;
+}): Promise<number> {
+  await ensureAuthSchema();
+  const result = await executeWrite<ResultSetHeader>(
+    `INSERT INTO admin_user (username, password_hash, role, nickname, status) VALUES (?, ?, ?, ?, 'active')`,
+    [input.username, input.passwordHash, input.role ?? 'user', input.nickname ?? null]
+  );
+  return Number(result.insertId);
+}
+
+/** 全部账号（后台用户管理列表用） */
+export async function listAdminUsers(): Promise<AdminUser[]> {
+  await ensureAuthSchema();
+  const rows = await executeReadMaster<AdminUserRow[]>(
+    `SELECT ${USER_COLUMNS} FROM admin_user ORDER BY id DESC`
+  );
+  return rows.map(toAdminUser);
+}
+
+/** 更新昵称 / 角色 / 状态，返回是否命中记录 */
+export async function updateAdminUser(
+  uid: number,
+  fields: { nickname?: string; role?: UserRole; status?: UserStatus }
+): Promise<boolean> {
+  await ensureAuthSchema();
+  const sets: string[] = [];
+  const params: SqlParam[] = [];
+  if (fields.nickname !== undefined) { sets.push('nickname = ?'); params.push(fields.nickname); }
+  if (fields.role !== undefined) { sets.push('role = ?'); params.push(fields.role); }
+  if (fields.status !== undefined) { sets.push('status = ?'); params.push(fields.status); }
+  if (sets.length === 0) return false;
+  sets.push('updated_at = CURRENT_TIMESTAMP');
+  params.push(uid);
+  const result = await executeWrite<ResultSetHeader>(
+    `UPDATE admin_user SET ${sets.join(', ')} WHERE id = ?`,
+    params
+  );
+  return result.affectedRows > 0;
+}
+
+/** 重置密码（传 bcrypt 哈希） */
+export async function updateAdminUserPassword(uid: number, passwordHash: string): Promise<boolean> {
+  await ensureAuthSchema();
+  const result = await executeWrite<ResultSetHeader>(
+    'UPDATE admin_user SET password_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+    [passwordHash, uid]
+  );
+  return result.affectedRows > 0;
+}
+
+/** 允许按外部身份查询/绑定的列（白名单，避免 SQL 拼接被注入） */
+const EXTERNAL_COLUMNS = ['email', 'phone', 'wechat_openid', 'sso_uid', 'cert_fingerprint'] as const;
+export type ExternalColumn = (typeof EXTERNAL_COLUMNS)[number];
+
+function assertExternalColumn(column: string): ExternalColumn {
+  if (!(EXTERNAL_COLUMNS as readonly string[]).includes(column)) {
+    throw new Error(`不支持的统一认证列: ${column}`);
+  }
+  return column as ExternalColumn;
+}
+
+/** 按外部身份（邮箱 / 手机 / 微信 / SSO / 证书）查账号 */
+export async function findUserByExternal(column: string, identifier: string): Promise<AdminUser | null> {
+  await ensureAuthSchema();
+  const col = assertExternalColumn(column);
+  const rows = await executeReadMaster<AdminUserRow[]>(
+    `SELECT ${USER_COLUMNS} FROM admin_user WHERE ${col} = ? LIMIT 1`,
+    [identifier]
+  );
+  return rows.length > 0 ? toAdminUser(rows[0]) : null;
+}
+
+/** 外部通道自动建号（password_hash 存空串，与密码通道物理隔离），返回新 id */
+export async function createExternalUser(input: {
+  username: string;
+  nickname: string;
+  column: string;
+  identifier: string;
+}): Promise<number> {
+  await ensureAuthSchema();
+  const col = assertExternalColumn(input.column);
+  const result = await executeWrite<ResultSetHeader>(
+    `INSERT INTO admin_user (username, password_hash, role, nickname, status, ${col})
+     VALUES (?, '', 'user', ?, 'active', ?)`,
+    [input.username, input.nickname, input.identifier]
+  );
+  return Number(result.insertId);
+}
+
+/* =====================================================================
+ * 四、product 便捷函数
+ * ===================================================================== */
+
 /** 商品列表（支持可选 category 过滤） */
-export function listProducts(category?: string): Product[] {
-  const sql = category
-    ? 'SELECT * FROM product WHERE category = ? ORDER BY id DESC'
-    : 'SELECT * FROM product ORDER BY id DESC';
-  return (category
-    ? getAuthDb().prepare(sql).all(category)
-    : getAuthDb().prepare(sql).all()) as Product[];
+export async function listProducts(category?: string): Promise<Product[]> {
+  await ensureAuthSchema();
+  const rows = category
+    ? await executeReadMaster<ProductRow[]>(
+        `SELECT ${PRODUCT_COLUMNS} FROM product WHERE category = ? ORDER BY id DESC`,
+        [category]
+      )
+    : await executeReadMaster<ProductRow[]>(
+        `SELECT ${PRODUCT_COLUMNS} FROM product ORDER BY id DESC`
+      );
+  return rows.map(toProduct);
 }
 
-export function findProductById(id: number): Product | null {
-  return getAuthDb().prepare('SELECT * FROM product WHERE id = ?').get(id) as Product | null;
+export async function findProductById(id: number): Promise<Product | null> {
+  await ensureAuthSchema();
+  const rows = await executeReadMaster<ProductRow[]>(
+    `SELECT ${PRODUCT_COLUMNS} FROM product WHERE id = ? LIMIT 1`,
+    [id]
+  );
+  return rows.length > 0 ? toProduct(rows[0]) : null;
 }
 
-export function createProduct(input: ProductInput): number {
-  const now = new Date().toISOString();
-  const info = getAuthDb()
-    .prepare(
-      `INSERT INTO product (name, description, price, stock, category, image_url, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-    .run(
+export async function createProduct(input: ProductInput): Promise<number> {
+  await ensureAuthSchema();
+  const result = await executeWrite<ResultSetHeader>(
+    `INSERT INTO product (name, description, price, stock, category, image_url) VALUES (?, ?, ?, ?, ?, ?)`,
+    [
       input.name,
       input.description ?? null,
       input.price,
       input.stock,
       input.category ?? null,
-      input.imageUrl ?? null,
-      now,
-      now
-    );
-  return Number(info.lastInsertRowid);
-}
-
-export function updateProduct(id: number, input: Partial<ProductInput>): number {
-  const existing = findProductById(id);
-  if (!existing) return 0;
-  const now = new Date().toISOString();
-  const stmt = getAuthDb().prepare(`
-    UPDATE product
-    SET name = COALESCE(?, name),
-        description = COALESCE(?, description),
-        price = COALESCE(?, price),
-        stock = COALESCE(?, stock),
-        category = COALESCE(?, category),
-        image_url = COALESCE(?, image_url),
-        updated_at = ?
-    WHERE id = ?
-  `);
-  const info = stmt.run(
-    input.name ?? existing.name,
-    input.description ?? existing.description,
-    input.price ?? existing.price,
-    input.stock ?? existing.stock,
-    input.category ?? existing.category,
-    input.imageUrl ?? existing.image_url,
-    now,
-    id
+      input.imageUrl ?? null
+    ]
   );
-  return info.changes;
+  return Number(result.insertId);
 }
 
-export function deleteProduct(id: number): number {
-  const info = getAuthDb().prepare('DELETE FROM product WHERE id = ?').run(id);
-  return info.changes;
+/**
+ * 更新商品（只更新显式传入的字段）
+ * @returns 命中的行数：0 表示商品不存在
+ */
+export async function updateProduct(id: number, input: Partial<ProductInput>): Promise<number> {
+  await ensureAuthSchema();
+  const existing = await findProductById(id);
+  if (!existing) return 0;
+
+  const sets: string[] = [];
+  const params: SqlParam[] = [];
+  if (input.name !== undefined) { sets.push('name = ?'); params.push(input.name); }
+  if (input.description !== undefined) { sets.push('description = ?'); params.push(input.description); }
+  if (input.price !== undefined) { sets.push('price = ?'); params.push(input.price); }
+  if (input.stock !== undefined) { sets.push('stock = ?'); params.push(input.stock); }
+  if (input.category !== undefined) { sets.push('category = ?'); params.push(input.category); }
+  if (input.imageUrl !== undefined) { sets.push('image_url = ?'); params.push(input.imageUrl); }
+  if (sets.length === 0) return 1;
+
+  params.push(id);
+  await executeWrite(`UPDATE product SET ${sets.join(', ')} WHERE id = ?`, params);
+  // 商品存在即视为更新成功：MySQL 对「值未变化」的 UPDATE 返回 0，不能据此判成 404
+  return 1;
+}
+
+export async function deleteProduct(id: number): Promise<number> {
+  await ensureAuthSchema();
+  const result = await executeWrite<ResultSetHeader>('DELETE FROM product WHERE id = ?', [id]);
+  return result.affectedRows;
 }
 
 /** 首页热销商品：按点赞、销量排序（status=1 只取上架） */
-export function listHotProducts(limit = 6): Product[] {
-  return getAuthDb()
-    .prepare(
-      `SELECT * FROM product WHERE status = 1
-       ORDER BY like_count DESC, sales DESC, id ASC LIMIT ?`
-    )
-    .all(limit) as Product[];
+export async function listHotProducts(limit = 6): Promise<Product[]> {
+  await ensureAuthSchema();
+  const safeLimit = Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : 6;
+  const rows = await executeReadMaster<ProductRow[]>(
+    `SELECT ${PRODUCT_COLUMNS} FROM product WHERE status = 1
+      ORDER BY like_count DESC, sales DESC, id ASC LIMIT ${safeLimit}`
+  );
+  return rows.map(toProduct);
 }
 
 /** 上架商品总数（首页统计用） */
-export function countProducts(): number {
-  const row = getAuthDb()
-    .prepare('SELECT COUNT(*) AS c FROM product WHERE status = 1')
-    .get() as { c: number };
-  return row?.c ?? 0;
+export async function countProducts(): Promise<number> {
+  await ensureAuthSchema();
+  const rows = await executeReadMaster<RowDataPacket[]>(
+    'SELECT COUNT(*) AS c FROM product WHERE status = 1'
+  );
+  return Number(rows[0]?.c ?? 0);
 }
 
-/** 商品点赞/收藏切换（同一用户同一动作幂等，返回切换后的状态与计数） */
-export function toggleProductReaction(
+/** 点赞/收藏的 user_id 列长度上限（VARCHAR(100)），超长截断避免写入失败 */
+function normalizeUserId(userId: string): string {
+  const value = String(userId ?? '').trim();
+  return (value || 'anonymous').slice(0, 100);
+}
+
+/**
+ * 商品点赞/收藏切换（同一用户同一动作幂等，返回切换后的状态与计数）
+ * 记录与计数在同一事务里改，避免并发下计数漂移。
+ */
+export async function toggleProductReaction(
   productId: number,
   userId: string,
   action: 'like' | 'favorite'
-): { active: boolean; count: number } {
-  const db = getAuthDb();
+): Promise<{ active: boolean; count: number }> {
+  await ensureAuthSchema();
   const column = action === 'like' ? 'like_count' : 'favorite_count';
-  const existing = db
-    .prepare('SELECT id FROM product_like WHERE product_id = ? AND user_id = ? AND action = ?')
-    .get(productId, userId, action) as { id: number } | undefined;
-
-  if (existing) {
-    db.prepare('DELETE FROM product_like WHERE id = ?').run(existing.id);
-    db.prepare(`UPDATE product SET ${column} = MAX(${column} - 1, 0) WHERE id = ?`).run(productId);
-  } else {
-    db.prepare('INSERT OR IGNORE INTO product_like (product_id, user_id, action) VALUES (?, ?, ?)').run(
-      productId,
-      userId,
-      action
+  const uid = normalizeUserId(userId);
+  const conn = await getMasterPool().getConnection();
+  try {
+    await conn.beginTransaction();
+    const [existingRows] = await conn.execute<RowDataPacket[]>(
+      'SELECT id FROM product_like WHERE product_id = ? AND user_id = ? AND action = ? LIMIT 1',
+      [productId, uid, action]
     );
-    db.prepare(`UPDATE product SET ${column} = ${column} + 1 WHERE id = ?`).run(productId);
-  }
+    const existing = existingRows[0];
 
-  const row = db.prepare(`SELECT ${column} AS c FROM product WHERE id = ?`).get(productId) as
-    | { c: number }
-    | undefined;
-  return { active: !existing, count: row?.c ?? 0 };
+    if (existing) {
+      await conn.execute('DELETE FROM product_like WHERE id = ?', [existing.id]);
+      // like_count / favorite_count 是 UNSIGNED，直接减 1 在 0 时会报越界，这里先判零
+      await conn.execute(
+        `UPDATE product SET ${column} = IF(${column} > 0, ${column} - 1, 0) WHERE id = ?`,
+        [productId]
+      );
+    } else {
+      await conn.execute(
+        'INSERT IGNORE INTO product_like (product_id, user_id, action) VALUES (?, ?, ?)',
+        [productId, uid, action]
+      );
+      await conn.execute(`UPDATE product SET ${column} = ${column} + 1 WHERE id = ?`, [productId]);
+    }
+
+    const [countRows] = await conn.execute<RowDataPacket[]>(
+      `SELECT ${column} AS c FROM product WHERE id = ?`,
+      [productId]
+    );
+    await conn.commit();
+    return { active: !existing, count: Number(countRows[0]?.c ?? 0) };
+  } catch (error) {
+    await conn.rollback();
+    throw error;
+  } finally {
+    conn.release();
+  }
 }
 
 /** 某用户收藏的上架商品（按收藏先后倒序，供「我的收藏」页） */
-export function listFavoriteProducts(userId: string): Product[] {
-  return getAuthDb()
-    .prepare(
-      `SELECT p.* FROM product p
+export async function listFavoriteProducts(userId: string): Promise<Product[]> {
+  await ensureAuthSchema();
+  const rows = await executeReadMaster<ProductRow[]>(
+    `SELECT ${PRODUCT_COLUMNS.split(', ').map((col) => `p.${col}`).join(', ')}
+       FROM product p
        JOIN product_like pl ON pl.product_id = p.id
-       WHERE pl.user_id = ? AND pl.action = 'favorite' AND p.status = 1
-       ORDER BY pl.id DESC`
-    )
-    .all(userId) as Product[];
+      WHERE pl.user_id = ? AND pl.action = 'favorite' AND p.status = 1
+      ORDER BY pl.id DESC`,
+    [normalizeUserId(userId)]
+  );
+  return rows.map(toProduct);
 }
 
 /** 某用户对某商品的点赞/收藏状态（详情页回显用） */
-export function getProductReactionState(
+export async function getProductReactionState(
   productId: number,
   userId: string
-): { liked: boolean; favorited: boolean } {
-  const rows = getAuthDb()
-    .prepare('SELECT action FROM product_like WHERE product_id = ? AND user_id = ?')
-    .all(productId, userId) as Array<{ action: string }>;
+): Promise<{ liked: boolean; favorited: boolean }> {
+  await ensureAuthSchema();
+  const rows = await executeReadMaster<RowDataPacket[]>(
+    'SELECT action FROM product_like WHERE product_id = ? AND user_id = ?',
+    [productId, normalizeUserId(userId)]
+  );
   return {
-    liked: rows.some((r) => r.action === 'like'),
-    favorited: rows.some((r) => r.action === 'favorite')
+    liked: rows.some((row) => row.action === 'like'),
+    favorited: rows.some((row) => row.action === 'favorite')
   };
 }

@@ -12,8 +12,8 @@
  *     - hotPois              ：poi 表，status=1 限 6
  *     - recommendedRoutes    ：route 表，status=1 限 3
  *     - stats                ：聚合 interaction_log + sentiment_data + product
- *     - hotProducts          ：SQLite product 表（成员C商品域，全站唯一商品数据源）
- *     - like/favorite        ：SQLite product_like 表（唯一键去重 + product 计数同步）
+ *     - hotProducts          ：MySQL product 表（成员C商品域，全站唯一商品数据源）
+ *     - like/favorite        ：MySQL product_like 表（唯一键去重 + product 计数同步）
  */
 
 import { Router, type Request, type Response } from 'express';
@@ -108,8 +108,8 @@ router.get('/', async (_req: Request, res: Response) => {
       []
     );
 
-    // ---- 商品推荐（SQLite product 表，与 /api/v1/products 同一数据源） ----
-    const hotProducts = listHotProducts(6);
+    // ---- 商品推荐（MySQL product 表，与 /api/v1/products 同一数据源） ----
+    const hotProducts = await listHotProducts(6);
 
     // ---- 运营统计（MySQL，不可用则 0） ----
     const [interactionsStat] = await safeRead<Array<{ total: number }>>(
@@ -141,7 +141,7 @@ router.get('/', async (_req: Request, res: Response) => {
           totalInteractions: interactionsStat?.total ?? 0,
           todayInteractions: todayStat?.total ?? 0,
           positiveRate: positiveStat?.rate ?? 0,
-          totalProducts: countProducts(),
+          totalProducts: await countProducts(),
         },
       },
     });
@@ -151,72 +151,97 @@ router.get('/', async (_req: Request, res: Response) => {
   }
 });
 
-router.get('/products', (req: Request, res: Response) => {
+router.get('/products', async (req: Request, res: Response) => {
   const category = typeof req.query.category === 'string' ? req.query.category : undefined;
-  res.json({ code: 0, message: 'ok', data: listProducts(category) });
+  try {
+    res.json({ code: 0, message: 'ok', data: await listProducts(category) });
+  } catch (error) {
+    log.ERROR(`首页商品列表异常: ${String(error)}`);
+    res.status(500).json({ code: 50000, message: '商品列表加载失败' });
+  }
 });
 
 // ======================== GET /products/favorites 我的收藏（注意必须放在 /products/:id 之前，否则被 :id 吞掉） ========================
-router.get('/products/favorites', (req: Request, res: Response) => {
+router.get('/products/favorites', async (req: Request, res: Response) => {
   const userId = typeof req.query.userId === 'string' && req.query.userId ? req.query.userId : 'anonymous';
-  res.json({ code: 0, message: 'ok', data: listFavoriteProducts(userId) });
+  try {
+    res.json({ code: 0, message: 'ok', data: await listFavoriteProducts(userId) });
+  } catch (error) {
+    log.ERROR(`我的收藏查询异常: ${String(error)}`);
+    res.status(500).json({ code: 50000, message: '收藏列表加载失败' });
+  }
 });
 
 // ======================== GET /products/:id 商品详情（公开，带 userId 时回显点赞/收藏状态） ========================
-router.get('/products/:id', (req: Request, res: Response) => {
+router.get('/products/:id', async (req: Request, res: Response) => {
   const id = Number(req.params.id);
   if (!Number.isFinite(id) || id <= 0) {
     res.status(400).json({ code: 40000, message: 'id 非法' });
     return;
   }
-  const product = findProductById(id);
-  if (!product) {
-    res.status(404).json({ code: 40400, message: '商品不存在' });
-    return;
+  try {
+    const product = await findProductById(id);
+    if (!product) {
+      res.status(404).json({ code: 40400, message: '商品不存在' });
+      return;
+    }
+    const userId = typeof req.query.userId === 'string' && req.query.userId ? req.query.userId : '';
+    const state = userId ? await getProductReactionState(id, userId) : { liked: false, favorited: false };
+    res.json({ code: 0, message: 'ok', data: { ...product, ...state } });
+  } catch (error) {
+    log.ERROR(`商品详情查询异常 id=${id}: ${String(error)}`);
+    res.status(500).json({ code: 50000, message: '商品详情加载失败' });
   }
-  const userId = typeof req.query.userId === 'string' && req.query.userId ? req.query.userId : '';
-  const state = userId ? getProductReactionState(id, userId) : { liked: false, favorited: false };
-  res.json({ code: 0, message: 'ok', data: { ...product, ...state } });
 });
 
-// ======================== POST /products/:id/like 点赞（SQLite 持久化 + 去重） ========================
-router.post('/products/:id/like', (req: Request, res: Response) => {
+// ======================== POST /products/:id/like 点赞（MySQL 持久化 + 去重） ========================
+router.post('/products/:id/like', async (req: Request, res: Response) => {
   const id = Number(req.params.id);
   if (!Number.isFinite(id) || id <= 0) {
     res.status(400).json({ code: 40000, message: 'id 非法' });
     return;
   }
-  if (!findProductById(id)) {
-    res.status(404).json({ code: 40400, message: '商品不存在' });
-    return;
+  try {
+    if (!(await findProductById(id))) {
+      res.status(404).json({ code: 40400, message: '商品不存在' });
+      return;
+    }
+    const userId = (req.body?.userId as string) || 'anonymous';
+    const { active, count } = await toggleProductReaction(id, userId, 'like');
+    res.json({
+      code: 0,
+      message: active ? '点赞成功' : '已取消点赞',
+      data: { liked: active, likeCount: count },
+    });
+  } catch (error) {
+    log.ERROR(`商品点赞异常 id=${id}: ${String(error)}`);
+    res.status(500).json({ code: 50000, message: '点赞失败' });
   }
-  const userId = (req.body?.userId as string) || 'anonymous';
-  const { active, count } = toggleProductReaction(id, userId, 'like');
-  res.json({
-    code: 0,
-    message: active ? '点赞成功' : '已取消点赞',
-    data: { liked: active, likeCount: count },
-  });
 });
 
-// ======================== POST /products/:id/favorite 收藏（SQLite 持久化 + 去重） ========================
-router.post('/products/:id/favorite', (req: Request, res: Response) => {
+// ======================== POST /products/:id/favorite 收藏（MySQL 持久化 + 去重） ========================
+router.post('/products/:id/favorite', async (req: Request, res: Response) => {
   const id = Number(req.params.id);
   if (!Number.isFinite(id) || id <= 0) {
     res.status(400).json({ code: 40000, message: 'id 非法' });
     return;
   }
-  if (!findProductById(id)) {
-    res.status(404).json({ code: 40400, message: '商品不存在' });
-    return;
+  try {
+    if (!(await findProductById(id))) {
+      res.status(404).json({ code: 40400, message: '商品不存在' });
+      return;
+    }
+    const userId = (req.body?.userId as string) || 'anonymous';
+    const { active, count } = await toggleProductReaction(id, userId, 'favorite');
+    res.json({
+      code: 0,
+      message: active ? '收藏成功' : '已取消收藏',
+      data: { favorited: active, favoriteCount: count },
+    });
+  } catch (error) {
+    log.ERROR(`商品收藏异常 id=${id}: ${String(error)}`);
+    res.status(500).json({ code: 50000, message: '收藏失败' });
   }
-  const userId = (req.body?.userId as string) || 'anonymous';
-  const { active, count } = toggleProductReaction(id, userId, 'favorite');
-  res.json({
-    code: 0,
-    message: active ? '收藏成功' : '已取消收藏',
-    data: { favorited: active, favoriteCount: count },
-  });
 });
 
 export default router;

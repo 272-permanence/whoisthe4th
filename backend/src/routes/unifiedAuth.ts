@@ -102,7 +102,7 @@ router.post('/email/code', emailCodeSendLimiter, loginFailIpLimiter, wrap(async 
 }));
 
 /** POST /api/v1/auth/email/login —— 邮箱验证码登录 */
-router.post('/email/login', emailLoginLimiter, loginFailIpLimiter, (req, res) => {
+router.post('/email/login', emailLoginLimiter, loginFailIpLimiter, wrap(async (req, res) => {
   const { email, code } = req.body ?? {};
   const ip = realIp(req);
   if (!email || !code) throw new HttpError(400, ErrorCodeEnum.INVALID_PARAM, '邮箱和验证码必填');
@@ -120,7 +120,7 @@ router.post('/email/login', emailLoginLimiter, loginFailIpLimiter, (req, res) =>
     throw new HttpError(400, ErrorCodeEnum.INVALID_PARAM, '验证码错误或已过期');
   }
 
-  const login = loginByEmail(String(email));
+  const login = await loginByEmail(String(email));
   if ('error' in login) {
     logLogin(req, String(email), `fail_${(login as any).error}`);
     throw new HttpError(400, ErrorCodeEnum.INVALID_PARAM, (login as any).error || '登录失败');
@@ -129,7 +129,7 @@ router.post('/email/login', emailLoginLimiter, loginFailIpLimiter, (req, res) =>
   recordLoginSuccess(key);
   logLogin(req, String(email), 'success');
   ok(res, login);
-});
+}));
 
 // ==================== 手机号验证码 ====================
 
@@ -143,7 +143,7 @@ router.post('/phone/code', phoneCodeSendLimiter, loginFailIpLimiter, wrap(async 
 }));
 
 /** POST /api/v1/auth/phone/login —— 手机号验证码登录 */
-router.post('/phone/login', phoneLoginLimiter, loginFailIpLimiter, (req, res) => {
+router.post('/phone/login', phoneLoginLimiter, loginFailIpLimiter, wrap(async (req, res) => {
   const { phone, code } = req.body ?? {};
   const ip = realIp(req);
   if (!phone || !code) throw new HttpError(400, ErrorCodeEnum.INVALID_PARAM, '手机号和验证码必填');
@@ -160,7 +160,7 @@ router.post('/phone/login', phoneLoginLimiter, loginFailIpLimiter, (req, res) =>
     throw new HttpError(400, ErrorCodeEnum.INVALID_PARAM, '验证码错误或已过期');
   }
 
-  const login = loginByPhone(String(phone));
+  const login = await loginByPhone(String(phone));
   if ('error' in login) {
     logLogin(req, String(phone), `fail_${(login as any).error}`);
     throw new HttpError(400, ErrorCodeEnum.INVALID_PARAM, (login as any).error || '登录失败');
@@ -169,7 +169,7 @@ router.post('/phone/login', phoneLoginLimiter, loginFailIpLimiter, (req, res) =>
   recordLoginSuccess(key);
   logLogin(req, String(phone), 'success');
   ok(res, login);
-});
+}));
 
 // ==================== 统一认证平台（真实 SSO 模拟平台） ====================
 
@@ -180,7 +180,7 @@ router.get('/sso/config', (_req, res) => {
 });
 
 /** POST /api/v1/auth/sso/consume —— 前端回调页拿 ticket 后调这个换 JWT */
-router.post('/sso/consume', ssoConsumeLimiter, loginFailIpLimiter, (req, res) => {
+router.post('/sso/consume', ssoConsumeLimiter, loginFailIpLimiter, wrap(async (req, res) => {
   const { ticket } = req.body ?? {};
   const ip = realIp(req);
   if (!ticket || typeof ticket !== 'string') {
@@ -198,7 +198,7 @@ router.post('/sso/consume', ssoConsumeLimiter, loginFailIpLimiter, (req, res) =>
     throw new HttpError(400, ErrorCodeEnum.INVALID_PARAM, 'ticket 无效或已过期（30 秒内有效 + 一次性消费）');
   }
 
-  const login = loginBySsoTicket(ticket.trim());
+  const login = await loginBySsoTicket(ticket.trim());
   if ('error' in login) {
     const key = `sso:${consumed.sid}`;
     recordLoginFail(key, ip);
@@ -213,16 +213,16 @@ router.post('/sso/consume', ssoConsumeLimiter, loginFailIpLimiter, (req, res) =>
     ...login,
     ssoUser: { sid: consumed.sid, nickname: consumed.nickname, org: consumed.org }
   });
-});
+}));
 
 /** POST /api/v1/auth/sso/mock-login —— 保留兼容（某些地方可能还在调） */
-router.post('/sso/mock-login', ssoConsumeLimiter, loginFailIpLimiter, (req, res) => {
+router.post('/sso/mock-login', ssoConsumeLimiter, loginFailIpLimiter, wrap(async (req, res) => {
   const { ticket } = req.body ?? {};
   const ip = realIp(req);
   if (ticket) {
     const consumed = consumeTicket(String(ticket).trim());
     if (consumed) {
-      const login = loginBySsoTicket(String(ticket).trim());
+      const login = await loginBySsoTicket(String(ticket).trim());
       if (!('error' in login)) {
         recordLoginSuccess(`sso:${consumed.sid}`);
         logLogin(req, consumed.sid, 'success');
@@ -234,12 +234,12 @@ router.post('/sso/mock-login', ssoConsumeLimiter, loginFailIpLimiter, (req, res)
     }
   }
   // mock 兜底（第一次建号）
-  const login = loginByExternal('sso', 'sso_20260001', '张三');
+  const login = await loginByExternal('sso', 'sso_20260001', '张三');
   if ('error' in login) throw new HttpError(500, ErrorCodeEnum.INTERNAL_ERROR, '登录失败');
   recordLoginSuccess('sso:sso_20260001');
   logLogin(req, null, 'success');
   ok(res, login);
-});
+}));
 
 // ==================== 微信扫码（mock，天然不适合暴力） ====================
 
@@ -260,16 +260,16 @@ router.post('/wechat/qr/:sceneId/mock-scan', certLoginLimiter, (req, res) => {
 });
 
 /** POST /api/v1/auth/wechat/qr/:sceneId/mock-confirm —— mock：模拟确认登录 */
-router.post('/wechat/qr/:sceneId/mock-confirm', certLoginLimiter, loginFailIpLimiter, (req, res) => {
+router.post('/wechat/qr/:sceneId/mock-confirm', certLoginLimiter, loginFailIpLimiter, wrap(async (req, res) => {
   const state = getWechatQrStatus(req.params.sceneId);
-  const confirmed = simulateWechatConfirm(req.params.sceneId);
+  const confirmed = await simulateWechatConfirm(req.params.sceneId);
   if (confirmed && !('error' in confirmed)) {
     logLogin(req, null, 'success');
   } else {
     logLogin(req, null, 'fail_wechat_confirm');
   }
   ok(res, state);
-});
+}));
 
 /**
  * GET /api/v1/auth/wechat/scan?sceneId=xxx
@@ -280,7 +280,7 @@ router.post('/wechat/qr/:sceneId/mock-confirm', certLoginLimiter, loginFailIpLim
  * 返回一个简洁的手机端"登录成功"提示页 →
  * 电脑端前端轮询看到 confirmed + login → 跳转首页
  */
-router.get('/wechat/scan', (req, res) => {
+router.get('/wechat/scan', wrap(async (req, res) => {
   const sceneId = String(req.query.sceneId ?? '');
   if (!sceneId.startsWith('qr_')) {
     res.type('html').send(wechatScanHtml('❌ 无效的二维码参数，请重新扫描', false));
@@ -299,7 +299,7 @@ router.get('/wechat/scan', (req, res) => {
 
   // 自动扫码 + 确认 —— 电脑端轮询会立刻看到 confirmed
   simulateWechatScan(sceneId);
-  const confirmed = simulateWechatConfirm(sceneId);
+  const confirmed = await simulateWechatConfirm(sceneId);
   if (!confirmed || 'error' in confirmed) {
     res.type('html').send(wechatScanHtml('❌ 登录失败，请重试', false));
     return;
@@ -313,7 +313,7 @@ router.get('/wechat/scan', (req, res) => {
     '✅ 登录成功！请回到电脑端查看',
     true
   ));
-});
+}));
 
 /** 微信扫一扫打开的手机端 HTML（内联，不依赖外部资源） */
 function wechatScanHtml(message: string, success: boolean): string {
@@ -364,7 +364,7 @@ const certUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize:
 router.post('/cert/login', certLoginLimiter, loginFailIpLimiter, certUpload.single('cert'), wrap(async (req, res) => {
   const ip = realIp(req);
   if (!req.file) throw new HttpError(400, ErrorCodeEnum.INVALID_PARAM, '请上传证书文件（multipart 字段 cert）');
-  const login = loginByCertificate(req.file);
+  const login = await loginByCertificate(req.file);
   if ('error' in login) {
     recordLoginFail('cert:anonymous', ip);
     logLogin(req, null, 'fail_cert_invalid');

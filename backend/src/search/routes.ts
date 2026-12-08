@@ -123,7 +123,7 @@ router.get('/health', async (_req: Request, res: Response) => {
         lostCount: stats.lost,
         bigCount: stats.big
       },
-      sync: syncStatus(),
+      sync: await syncStatus(),
       seed: seedStatus()
     }
   });

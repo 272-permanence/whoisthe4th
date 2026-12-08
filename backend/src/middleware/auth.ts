@@ -27,7 +27,7 @@ declare global {
  * 11-18 新增：token 合法但账号被锁/被禁用 → 填充 req.accountLockedMs 或跳过 req.user，
  *          避免 disable 状态的用户拿着旧 token 继续操作。
  */
-export function authMiddleware(req: Request, _res: Response, next: NextFunction): void {
+export async function authMiddleware(req: Request, _res: Response, next: NextFunction): Promise<void> {
   const header = req.headers.authorization;
   if (header && header.startsWith('Bearer ')) {
     try {
@@ -44,7 +44,14 @@ export function authMiddleware(req: Request, _res: Response, next: NextFunction)
       }
 
       // 用户 disabled 状态实时校验（防止管理员禁用后旧 token 继续有效）
-      const fresh = getUserById(payload.uid);
+      // getUserById 迁到 MySQL 后是异步的，这里 await；数据库异常交给全局错误处理
+      let fresh;
+      try {
+        fresh = await getUserById(payload.uid);
+      } catch (error) {
+        next(error);
+        return;
+      }
       if (!fresh) {
         // 用户已被删除
         next();
