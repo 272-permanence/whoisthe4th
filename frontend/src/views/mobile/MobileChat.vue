@@ -4,11 +4,13 @@
  * @author 第八组（成员A）
  * @date 2026-11-10
  * @description 复用成员A的多模态交互引擎（语音采集 + 识别 + LLM + TTS 流式播报），
- *              以移动端紧凑布局呈现：顶部 Avatar 数字人 + 对话气泡列表 + 底部输入区。
+ *              以移动端紧凑布局呈现：顶部数字人（与 PC 端 /interact 统一为 Live2D，
+ *              加载失败自动降级 Canvas 小导）+ 对话气泡列表 + 底部输入区。
  *              替换 D 之前临时挂在 TabBar 上的 PC 端 InteractionView.vue。
  */
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import Avatar from '../../components/common/Avatar.vue';
+import Live2dAvatar from '../../components/interaction/Live2dAvatar.vue';
 import { useAudioCapture } from '../../composables/useAudioCapture';
 import { useTtsStream } from '../../composables/useTtsStream';
 import { transcribeAudio } from '../../api/asrTts';
@@ -53,6 +55,26 @@ const {
 
 const displayError = computed(() => pipelineError.value || captureError.value || ttsError.value);
 const isBusy = computed(() => isRecognizing.value || isStreaming.value);
+
+/** 与 PC 端 /interact 统一：优先 Live2D 数字人，加载失败（弱网/CDN 超时）时降级为 Canvas 小导 */
+const useLive2d = ref(true);
+/** Live2D 降级原因，用于在顶栏说明当前渲染方式 */
+const live2dFallbackReason = ref('');
+
+/** 数字人渲染方式说明，与 PC 页文案保持一致 */
+const avatarRenderer = computed(() => {
+  if (useLive2d.value) return 'Live2D 模型 · 口型同步';
+  return `Canvas 兜底${live2dFallbackReason.value === '' ? '' : `（${live2dFallbackReason.value}）`}`;
+});
+
+/**
+ * Live2D 加载失败时切换到 Canvas 数字人
+ * @param reason 失败原因
+ */
+function handleLive2dUnavailable(reason: string): void {
+  live2dFallbackReason.value = reason;
+  useLive2d.value = false;
+}
 
 /** 数字人状态文案 */
 const avatarStatus = computed(() => {
@@ -200,8 +222,19 @@ onMounted(() => {
   <div class="mobile-chat">
     <!-- 顶部数字人：移动端为横条，桌面端变为左侧舞台 -->
     <header class="mobile-chat__header">
-      <div class="mobile-chat__avatar-wrap">
+      <div
+        class="mobile-chat__avatar-wrap"
+        :class="{ 'mobile-chat__avatar-wrap--live2d': useLive2d }"
+      >
+        <Live2dAvatar
+          v-if="useLive2d"
+          height="64px"
+          :mouth-open="mouthOpen"
+          :is-speaking="isStreaming"
+          @unavailable="handleLive2dUnavailable"
+        />
         <Avatar
+          v-else
           mode="lip-sync"
           size="md"
           :mouth-open="mouthOpen"
@@ -211,6 +244,7 @@ onMounted(() => {
       <div class="mobile-chat__meta">
         <span class="mobile-chat__name">小导 · 数字人</span>
         <span class="mobile-chat__status">{{ avatarStatus }}</span>
+        <span class="mobile-chat__engine">渲染方式：{{ avatarRenderer }}</span>
         <span v-if="provider" class="mobile-chat__engine">语音引擎：{{ provider }}</span>
       </div>
       <p class="mobile-chat__stage-hint">按住麦克风或直接打字，问我关于西湖的一切</p>
@@ -352,6 +386,16 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+/* Live2D 模式：组件自身按 height="64px" 适配容器，不再整体缩放 */
+.mobile-chat__avatar-wrap--live2d {
+  transform: none;
+}
+
+/* 小尺寸顶栏不展示加载提示文字，避免溢出圆形裁剪区 */
+.mobile-chat__avatar-wrap--live2d :deep(.live2d-avatar__hint) {
+  display: none;
 }
 
 .mobile-chat__meta {

@@ -26,9 +26,11 @@ interface Props {
   mouthOpen: number
   /** 是否正在说话 */
   isSpeaking: boolean
+  /** 容器高度，默认 360px；移动端顶栏等小尺寸场景可传入 64px 等值 */
+  height?: string
 }
 
-const props = defineProps<Props>()
+const props = withDefaults(defineProps<Props>(), { height: '360px' })
 
 const emit = defineEmits<{ unavailable: [reason: string] }>()
 
@@ -261,7 +263,7 @@ onBeforeUnmount(dispose)
 </script>
 
 <template>
-  <div ref="containerRef" class="live2d-avatar">
+  <div ref="containerRef" class="live2d-avatar" :style="{ height: props.height }">
     <canvas ref="canvasRef" class="live2d-avatar__canvas" />
     <p v-if="!isReady" class="live2d-avatar__hint">Live2D 数字人加载中…</p>
   </div>
