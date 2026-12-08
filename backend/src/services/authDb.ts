@@ -609,14 +609,25 @@ export async function deleteProduct(id: number): Promise<number> {
   return result.affectedRows;
 }
 
-/** 首页热销商品：按点赞、销量排序（status=1 只取上架） */
-export async function listHotProducts(limit = 6): Promise<Product[]> {
+/** 首页热销商品：按点赞、销量排序（status=1 只取上架）。
+ * 传 topCategory 时先把偏好品类顶到最前（画像驱动的个性化推荐）。 */
+export async function listHotProducts(limit = 6, topCategory?: string | null): Promise<Product[]> {
   await ensureAuthSchema();
   const safeLimit = Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : 6;
-  const rows = await executeReadMaster<ProductRow[]>(
-    `SELECT ${PRODUCT_COLUMNS} FROM product WHERE status = 1
-      ORDER BY like_count DESC, sales DESC, id ASC LIMIT ${safeLimit}`
-  );
+  let rows: ProductRow[];
+  if (topCategory) {
+    rows = await executeReadMaster<ProductRow[]>(
+      `SELECT ${PRODUCT_COLUMNS} FROM product WHERE status = 1
+       ORDER BY CASE WHEN category = ? THEN 0 ELSE 1 END, like_count DESC, sales DESC, id ASC
+       LIMIT ${safeLimit}`,
+      [topCategory]
+    );
+  } else {
+    rows = await executeReadMaster<ProductRow[]>(
+      `SELECT ${PRODUCT_COLUMNS} FROM product WHERE status = 1
+       ORDER BY like_count DESC, sales DESC, id ASC LIMIT ${safeLimit}`
+    );
+  }
   return rows.map(toProduct);
 }
 

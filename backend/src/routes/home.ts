@@ -19,6 +19,7 @@
 import { Router, type Request, type Response } from 'express';
 import { createLogger } from '../common/logger.js';
 import { executeRead } from '../analytics/db.js';
+import { getUserTopCategory } from '../analytics/profileService.js';
 import {
   listProducts,
   listHotProducts,
@@ -79,8 +80,15 @@ async function safeRead<T>(sql: string, fallback: T): Promise<T> {
   }
 }
 
-router.get('/', async (_req: Request, res: Response) => {
+router.get('/', async (req: Request, res: Response) => {
   try {
+    // ---- 画像驱动：有登录用户且画像里有品类偏好 → 把偏好品类顶到商品推荐最前 ----
+    const uid = Number(req.user?.uid);
+    let topCategory: string | null = null;
+    if (Number.isFinite(uid) && uid > 0) {
+      topCategory = await getUserTopCategory(uid);
+    }
+
     // ---- 可配置模块：从 DB 读，失败用兜底值 ----
     const banners = await readJsonConfig('home_banners', DEFAULT_BANNERS);
     let quickEntries = await readJsonConfig('home_quick_entries', DEFAULT_QUICK_ENTRIES);
@@ -109,7 +117,7 @@ router.get('/', async (_req: Request, res: Response) => {
     );
 
     // ---- 商品推荐（MySQL product 表，与 /api/v1/products 同一数据源） ----
-    const hotProducts = await listHotProducts(6);
+    const hotProducts = await listHotProducts(6, topCategory);
 
     // ---- 运营统计（MySQL，不可用则 0） ----
     const [interactionsStat] = await safeRead<Array<{ total: number }>>(

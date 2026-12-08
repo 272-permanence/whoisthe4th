@@ -324,6 +324,24 @@ export async function initUserProfileTable(): Promise<void> {
   `);
 }
 
+/** 从 user_profile 表读取某用户的品类偏好 Top1；无画像或无偏好返回 null */
+export async function getUserTopCategory(userId: number): Promise<string | null> {
+  if (!Number.isFinite(userId) || userId <= 0) return null;
+  try {
+    const rows = await executeRead<Array<{ category_preferences: string | null }>>(
+      'SELECT category_preferences FROM user_profile WHERE user_id = ? LIMIT 1',
+      [userId]
+    );
+    const raw = rows[0]?.category_preferences;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Array<{ category: string; count: number }>;
+    if (!Array.isArray(parsed) || parsed.length === 0) return null;
+    return parsed[0].category || null;
+  } catch {
+    return null;
+  }
+}
+
 /** 把一次画像聚合结果写入/更新 user_profile 表 */
 export async function saveUserProfileSnapshot(profile: UserProfileData): Promise<void> {
   const lastActive = profile.lastActiveAt ? new Date(profile.lastActiveAt) : null;
