@@ -1,4 +1,4 @@
-﻿/**
+﻿﻿﻿﻿/**
  * @file 认证服务：JWT 签发/校验 + bcryptjs 密码哈希 + 用户管理 + 账号锁定
  * @author 第八组（成员C）
  * @date 2026-11-18
@@ -6,8 +6,13 @@
  */
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
+import type { RowDataPacket } from 'mysql2/promise';
 import { getAuthDb } from './authDb.js';
 import { config } from '../config.js';
+import { executeRead } from '../analytics/db.js';
+import { createLogger } from '../common/logger.js';
+
+const log = createLogger('auth-sync');
 
 export type UserRole = 'admin' | 'user';
 export type UserStatus = 'active' | 'disabled';
@@ -292,4 +297,65 @@ export function loginByExternal(
     }
     return { error: 'CREATE_FAILED' };
   }
+}
+
+// ========================== MySQL 管理员账号同步 ==========================
+
+/** MySQL admin_user 行结构（backend/sql/01_schema.sql 中的定义） */
+interface MysqlAdminRow extends RowDataPacket {
+  username: string;
+  password_hash: string;
+  display_name: string | null;
+  role: 'admin' | 'operator';
+  status: number;
+}
+
+/** 是否为 bcrypt 哈希（$2a$ / $2b$ / $2y$ 开头） */
+function isBcryptHash(value: string): boolean {
+  return /^\$2[aby]\$/.test(value);
+}
+
+/**
+ * 把「后端通过 SQL / seed 脚本写入 MySQL admin_user」的管理员账号同步到本地认证库
+ * - 按 username 补齐：本地已存在的不覆盖（避免冲掉后台改过的密码/状态）
+ * - MySQL role：admin / operator 都视为可登录后台的管理员
+ * - MySQL status：1 正常 / 0 禁用
+ * - 若 SQL 里直接写的是明文密码，这里自动转成 bcrypt 哈希再入库，登录仍用原密码
+ * - MySQL 不可用时只告警，不影响服务启动
+ */
+export async function syncAdminAccountsFromMysql(): Promise<number> {
+  const rows = await executeRead<MysqlAdminRow[]>(
+    'SELECT username, password_hash, display_name, role, status FROM admin_user'
+  );
+  if (!rows.length) return 0;
+
+  const db = getAuthDb();
+  const exists = db.prepare('SELECT id FROM admin_user WHERE username = ?');
+  const insert = db.prepare(
+    'INSERT INTO admin_user (username, password_hash, role, nickname, status) VALUES (?, ?, ?, ?, ?)'
+  );
+
+  let imported = 0;
+  for (const row of rows) {
+    if (!row.username || !row.password_hash) continue;
+    if (exists.get(row.username)) continue;
+
+    let hash = row.password_hash;
+    if (!isBcryptHash(hash)) {
+      hash = bcrypt.hashSync(hash, 10);
+      log.WARN(`管理员 ${row.username} 的 MySQL 密码为明文，已自动转为 bcrypt 存储`);
+    }
+
+    insert.run(
+      row.username,
+      hash,
+      'admin',
+      row.display_name ?? null,
+      row.status === 0 ? 'disabled' : 'active'
+    );
+    imported += 1;
+  }
+
+  if (imported > 0) log.INFO(`已从 MySQL admin_user 同步 ${imported} 个管理员账号`);
+  return imported;
 }

@@ -157,6 +157,7 @@ function handleRegister(socket: Socket, payload: RegisterPayload, ack?: (res: Re
     addAgent(agent);
     socket.data.role = 'agent';
     socket.data.agentId = agentId;
+    socket.data.agentNickname = agent.nickname;
 
     // 客服加入全局房间（接收用户上线/列表通知）
     socket.join('agents');
@@ -227,25 +228,10 @@ function handleUserSend(socket: Socket, payload: SendPayload): void {
   // 回显给发送者自己（用户发完立刻能看到自己的消息）
   socket.emit(ServerEvents.NEW_MESSAGE, msg);
 
-  // 找到服务该用户的客服，推消息
-  let delivered = false;
-  for (const agent of getAllAgents()) {
-    if (agent.servingUserId === userId) {
-      const agentSocket = socket.nsp.sockets.get(agent.socketId);
-      if (agentSocket) {
-        agentSocket.emit(ServerEvents.NEW_MESSAGE, msg);
-        delivered = true;
-      }
-      break; // 一对一，只推给一个客服
-    }
-  }
+  // 会话是共享的：所有接入了该用户会话的管理员都会实时收到同一条消息
+  socket.nsp.to(convRoom(userId)).emit(ServerEvents.NEW_MESSAGE, msg);
 
-  // 没有专属客服 → 广播给所有在线客服（让客服工作台列表弹窗提示）
-  if (!delivered) {
-    socket.to('agents').emit(ServerEvents.NEW_MESSAGE, msg);
-  }
-
-  log.INFO(`[WS] 用户 ${userId} 发消息 (${content.length}字) → ${delivered ? '已推给专属客服' : '广播给所有客服'}`);
+  log.INFO(`[WS] 用户 ${userId} 发消息 (${content.length}字) → 广播给会话内所有管理员`);
 }
 
 /** 客服发消息 → 推给对应用户 */
@@ -273,7 +259,7 @@ function handleAgentSend(socket: Socket, payload: SendPayload): void {
     id: genMsgId(),
     role: 'agent',
     senderId: agentId,
-    senderName: agent.nickname,
+    senderName: (socket.data.agentNickname as string | undefined) ?? agent.nickname,
     content,
     timestamp: Date.now(),
     conversationId,
@@ -283,8 +269,8 @@ function handleAgentSend(socket: Socket, payload: SendPayload): void {
   // 推给目标用户（用户在 user-{userId} 房间）
   socket.nsp.to(`user-${targetUserId}`).emit(ServerEvents.NEW_MESSAGE, msg);
 
-  // 让客服也能看到自己发出的消息（回显）
-  socket.emit(ServerEvents.NEW_MESSAGE, msg);
+  // 会话共享：其他正在看该用户会话的管理员也实时看到这条回复（发送者本人在房间内，只收到一次）
+  socket.nsp.to(convRoom(targetUserId)).emit(ServerEvents.NEW_MESSAGE, msg);
 
   log.INFO(`[WS] 客服 ${agentId} → 用户 ${targetUserId} (${content.length}字)`);
 }
@@ -304,13 +290,19 @@ function handleAgentJoin(socket: Socket, payload: AgentJoinPayload, ack?: (res: 
     return;
   }
 
+  // 会话共享：接入 = 加入该用户的会话房间，房间内所有管理员实时同步消息
+  const room = convRoom(userId);
+  const alreadyWatched = (socket.nsp.adapter.rooms.get(room)?.size ?? 0) > 0;
+  socket.join(room);
   agentServeUser(agentId, userId);
 
-  // 通知用户：客服已接入
-  socket.nsp.to(`user-${userId}`).emit(ServerEvents.AGENT_CONNECTED, {
-    agentId,
-    nickname: getAgent(agentId)?.nickname ?? '客服',
-  });
+  // 通知用户：客服已接入（只有第一个接入的管理员触发，避免用户收到多条“已接入”）
+  if (!alreadyWatched) {
+    socket.nsp.to(`user-${userId}`).emit(ServerEvents.AGENT_CONNECTED, {
+      agentId,
+      nickname: getAgent(agentId)?.nickname ?? '客服',
+    });
+  }
 
   log.INFO(`[WS] 客服 ${agentId} 接入用户 ${userId}`);
 
@@ -328,9 +320,13 @@ function handleAgentLeave(socket: Socket, payload: AgentLeavePayload): void {
 
   const leaveUserId = payload.userId ?? agent.servingUserId;
   if (leaveUserId) {
+    const room = convRoom(leaveUserId);
+    socket.leave(room);
     agentReleaseUser(agentId);
-    // 通知用户：客服已离开
-    socket.nsp.to(`user-${leaveUserId}`).emit(ServerEvents.AGENT_DISCONNECTED, { agentId });
+    // 只有最后一位管理员离开该会话时，才通知用户客服已离开
+    if ((socket.nsp.adapter.rooms.get(room)?.size ?? 0) === 0) {
+      socket.nsp.to(`user-${leaveUserId}`).emit(ServerEvents.AGENT_DISCONNECTED, { agentId });
+    }
     log.INFO(`[WS] 客服 ${agentId} 离开用户 ${leaveUserId}`);
   }
 }
@@ -347,9 +343,12 @@ function handleDisconnect(socket: Socket, reason: string): void {
     const servingUserId = agent?.servingUserId;
     removeAgent(agentId);
 
-    // 通知正在服务的用户
+    // 只有最后一位管理员离开该会话时，才通知用户客服已离开
     if (servingUserId) {
-      socket.nsp.to(`user-${servingUserId}`).emit(ServerEvents.AGENT_DISCONNECTED, { agentId });
+      const room = convRoom(servingUserId);
+      if ((socket.nsp.adapter.rooms.get(room)?.size ?? 0) === 0) {
+        socket.nsp.to(`user-${servingUserId}`).emit(ServerEvents.AGENT_DISCONNECTED, { agentId });
+      }
     }
   } else if (role === 'user') {
     const userId = socket.data.userId as string;
@@ -362,6 +361,11 @@ function handleDisconnect(socket: Socket, reason: string): void {
 }
 
 // ========== 公共工具：发送消息辅助 ==========
+
+/** 用户会话房间名：所有接入了该会话的管理员都在这个房间里（会话共享） */
+function convRoom(userId: string): string {
+  return `conv-${userId}`;
+}
 
 /**
  * 给某个用户推消息（可用于系统通知等非 Socket 触发场景）
@@ -406,7 +410,8 @@ export function getAllOnlineUserList(): UserListItem[] {
   const agents = getAllAgents();
   return getAllOnlineUsers().map(u => {
     const convId = getConversationId(u.id);
-    const servingAgent = agents.find(a => a.servingUserId === u.id);
+    // 会话共享：一个用户可以同时有多位管理员在看，全部列出
+    const servingAgents = agents.filter(a => a.servingUserId === u.id).map(a => a.nickname);
     return {
       id: u.id,
       nickname: u.nickname,
@@ -414,7 +419,7 @@ export function getAllOnlineUserList(): UserListItem[] {
       connectedAt: u.connectedAt,
       unread: getMessages(convId).filter(m => m.role === 'user').length, // 用消息数做 MVP unread
       conversationId: convId,
-      servingAgent: servingAgent?.nickname ?? null,
+      servingAgent: servingAgents.length ? servingAgents.join('、') : null,
     };
   });
 }

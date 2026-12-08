@@ -1,4 +1,4 @@
-﻿﻿﻿﻿<script setup lang="ts">
+﻿﻿﻿﻿﻿﻿﻿﻿<script setup lang="ts">
 /**
  * @file 日志中心（管理员）
  * @description 覆盖日志分享的全部能力：概览、操作/错误/登录日志查询、审计、
@@ -6,17 +6,15 @@
  *              所有数据均来自后端真实接口，无任何 mock。
  */
 import { ref, onMounted, onBeforeUnmount, shallowRef, nextTick } from 'vue';
-// 【性能优化】ECharts 按需引入，避免全量打包（本页只用柱状图 + 折线图）
+// ECharts 按需引入：日志中心只用柱状图/折线图，避免整包打进产物
 import * as echarts from 'echarts/core';
+import type { EChartsType } from 'echarts/core';
 import { BarChart, LineChart } from 'echarts/charts';
-import { TooltipComponent, GridComponent } from 'echarts/components';
+import { GridComponent, TooltipComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
+
+echarts.use([BarChart, LineChart, GridComponent, TooltipComponent, CanvasRenderer]);
 import { apiFetch } from '../../common/apiClient';
-
-echarts.use([BarChart, LineChart, TooltipComponent, GridComponent, CanvasRenderer]);
-
-/** ECharts 实例类型（按需引入后核心包不提供实例类型命名空间） */
-type EChartsInstance = ReturnType<typeof echarts.init>;
 
 const LOGS = '/api/v1/logs';
 const ANALYTICS = '/api/v1/analytics';
@@ -321,8 +319,8 @@ const pathDetail = ref<{ traceId: string; steps: OperationLog[] } | null>(null);
 
 const hotChartEl = ref<HTMLDivElement | null>(null);
 const hourChartEl = ref<HTMLDivElement | null>(null);
-const hotChart = shallowRef<EChartsInstance | null>(null);
-const hourChart = shallowRef<EChartsInstance | null>(null);
+const hotChart = shallowRef<EChartsType | null>(null);
+const hourChart = shallowRef<EChartsType | null>(null);
 
 function renderHotChart() {
   if (!hotChartEl.value) return;

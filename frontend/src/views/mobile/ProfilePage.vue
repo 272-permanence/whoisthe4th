@@ -26,7 +26,22 @@ const roleLabel = computed(() => {
 });
 
 /** 菜单分组 — 全部走 router.push 跳转 */
-const menuGroups = computed(() => [
+
+interface MenuItem {
+  icon: string;
+  label: string;
+  desc: string;
+  danger?: boolean;
+  onClick: () => unknown;
+}
+
+interface MenuGroup {
+  title: string;
+  hidden?: boolean;
+  items: MenuItem[];
+}
+
+const menuGroups = computed<MenuGroup[]>(() => [
   {
     title: '我的服务',
     items: [

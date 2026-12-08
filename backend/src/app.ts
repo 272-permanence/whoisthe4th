@@ -53,6 +53,7 @@ import { getPaymentProvider } from './services/payment/index.js';
 import { initAnalyticsTables, closeDb } from './analytics/db.js';
 import { initTables as initLostFoundTables } from './lostFound/db.js';
 import { initTables as initLogTables } from './services/logService.js';
+import { syncAdminAccountsFromMysql } from './services/authService.js';
 import { startLogQueueConsumer, stopLogQueueConsumer } from './services/logQueue.js';
 import { initRedis, closeRedis } from './common/redis.js';
 import { traceIdMiddleware } from './middleware/traceId.js';
@@ -166,6 +167,13 @@ async function bootstrap(): Promise<void> {
       await initLogTables();
     } catch (e) {
       log.WARN(`logs 数据表初始化跳过（MySQL 不可用）: ${String(e)}`);
+    }
+
+    // 后端通过 SQL / seed 写入 MySQL admin_user 的管理员账号，同步到本地认证库后才能登录后台/客服
+    try {
+      await syncAdminAccountsFromMysql();
+    } catch (e) {
+      log.WARN(`管理员账号同步跳过（MySQL 不可用）: ${String(e)}`);
     }
 
     // Redis 消息队列：连不上不影响启动，日志改为直写、大屏退回本机推送

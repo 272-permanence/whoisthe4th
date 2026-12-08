@@ -67,6 +67,56 @@ function decodeBase64(base64: string): Uint8Array<ArrayBuffer> {
   return bytes
 }
 
+/** 播报前的文本清理规则：Markdown 符号、表情等不应被朗读 */
+const SPEECH_TEXT_RULES: ReadonlyArray<readonly [RegExp, string]> = [
+  /** 代码块整段丢弃 */
+  [/```[\s\S]*?```/g, ' '],
+  /** 行内代码只保留内容 */
+  [/`([^`\n]*)`/g, '$1'],
+  /** 图片整体丢弃，链接只保留文字 */
+  [/!\[[^\]]*\]\([^)]*\)/g, ' '],
+  [/\[([^\]]+)\]\([^)]*\)/g, '$1'],
+  /** HTML 标签 */
+  [/<[^>]+>/g, ' '],
+  /** 粗体、斜体、删除线只保留内容 */
+  [/(\*\*|__)(.+?)\1/g, '$2'],
+  [/(\*|_)([^*_\n]+?)\1/g, '$2'],
+  [/~~(.+?)~~/g, '$1'],
+  /** 标题、引用、列表、分隔线等行首符号 */
+  [/^\s{0,3}#{1,6}\s*/gm, ''],
+  [/^\s{0,3}>\s?/gm, ''],
+  [/^\s*[-+*•·](?!\d)\s*/gm, ''],
+  [/^\s*\d+[.)、]\s*/gm, ''],
+  [/^\s*([-*_=]\s*){3,}$/gm, ''],
+  /** 残留的 Markdown 符号 */
+  [/[*#~`^|]/g, ''],
+  /** 表情符号（含变体选择符与零宽连接符） */
+  [/\p{Extended_Pictographic}|\uFE0F|\u200D/gu, '']
+]
+
+/**
+ * 把回答文本转换为适合朗读的纯文本，去掉 Markdown 符号与表情
+ * @param text 原始回答文本
+ * @returns 只含可朗读文字与标点的文本
+ */
+function toSpeechText(text: string): string {
+  let plain = text
+  for (const [pattern, replacement] of SPEECH_TEXT_RULES) {
+    plain = plain.replace(pattern, replacement)
+  }
+  return plain.replace(/\s+/g, ' ').trim()
+}
+
+/**
+ * 判断文本是否含有可朗读内容（汉字、字母或数字）
+ * edge-tts 对纯标点/纯表情文本会返回「No audio was received」错误，需提前跳过
+ * @param text 清理后的文本
+ * @returns 含有可朗读字符返回 true
+ */
+function hasSpeakableContent(text: string): boolean {
+  return /[\p{L}\p{N}]/u.test(text)
+}
+
 /**
  * TTS 流式播放与口型驱动组合式函数
  * @returns 流式播放控制器
@@ -458,8 +508,10 @@ export function useTtsStream(): TtsStreamController {
   function speak(text: string): void {
     // 先彻底结束上一次播报，避免多条流叠加
     stop()
-    const trimmed = text.trim()
-    if (trimmed === '') {
+    // 只朗读文字内容，去掉 Markdown 符号与表情，避免读出「星号」等符号名
+    const trimmed = toSpeechText(text)
+    // 纯符号/纯表情的分片直接跳过，否则 edge-tts 会因无音频内容报错
+    if (!hasSpeakableContent(trimmed)) {
       return
     }
     currentText = trimmed

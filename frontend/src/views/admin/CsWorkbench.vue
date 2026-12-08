@@ -11,7 +11,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useUserStore } from '../../stores/user';
-import { useCsSocket, type CsOnlineUser } from '../../composables/useCsSocket';
+import { useCsSocket, type CsMessage, type CsOnlineUser } from '../../composables/useCsSocket';
 
 const router = useRouter();
 const userStore = useUserStore();
@@ -43,6 +43,14 @@ const canChat = computed(() => status.value === 'connected' && !!selectedUser.va
 
 /** 在线用户数 */
 const onlineCount = computed(() => onlineUsers.value.length);
+
+/**
+ * 是否是当前登录管理员自己发的消息
+ * 会话由所有管理员共享，其他管理员发出的回复要显示在左侧并带上对方昵称
+ */
+function isOwnAgentMessage(msg: CsMessage): boolean {
+  return msg.role === 'agent' && !!identity.value && msg.senderId === identity.value.id;
+}
 
 /** 监听连接状态变化 */
 watch(status, async (s) => {
@@ -198,7 +206,7 @@ onBeforeUnmount(() => {
               <div
                 v-for="msg in messages"
                 :key="msg.id"
-                :class="['cs-wb__bubble', msg.role === 'agent' ? 'cs-wb__bubble--mine' : 'cs-wb__bubble--theirs']"
+                :class="['cs-wb__bubble', isOwnAgentMessage(msg) ? 'cs-wb__bubble--mine' : 'cs-wb__bubble--theirs']"
               >
                 <div class="cs-wb__bubble-head">
                   <span class="cs-wb__bubble-name">{{ msg.senderName }}</span>

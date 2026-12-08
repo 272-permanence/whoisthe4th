@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿﻿<script setup lang="ts">
 /**
  * @file 数据运营大屏
  * @author 第八组
@@ -7,9 +7,16 @@
  */
 import { ref, onMounted, onBeforeUnmount, shallowRef, nextTick } from 'vue';
 import { useRouter } from 'vue-router';
-import * as echarts from 'echarts';
+// ECharts 按需引入：只注册大屏实际用到的图表与组件，避免整包 1.1 MB 打进产物
+import * as echarts from 'echarts/core';
+import type { EChartsType } from 'echarts/core';
+import { BarChart, LineChart, PieChart } from 'echarts/charts';
+import { GridComponent, TooltipComponent, LegendComponent, TitleComponent } from 'echarts/components';
+import { CanvasRenderer } from 'echarts/renderers';
 import { getStats, connectStatsStream, type AnalyticsStats } from '../api/analytics';
 import { apiFetch } from '../common/apiClient';
+
+echarts.use([BarChart, LineChart, PieChart, GridComponent, TooltipComponent, LegendComponent, TitleComponent, CanvasRenderer]);
 
 const router = useRouter();
 
@@ -21,7 +28,7 @@ function goBack(): void {
 // ==================== 日志审计相关 ====================
 const activeTab = ref<'stats' | 'audit' | 'profile'>('stats');
 
-const hotPoisChart = shallowRef<echarts.ECharts | null>(null);
+const hotPoisChart = shallowRef<EChartsType | null>(null);
 const hotPois = ref<{ poiId: number; name: string; visitCount: number }[]>([]);
 
 const abnormalLogins = ref<{ ip: string; failCount: number; firstFail: string; lastFail: string }[]>([]);
@@ -149,8 +156,8 @@ const selectedUserId = ref<number>(readInitialUserId());
 const profile = ref<UserProfile | null>(null);
 const profileLoading = ref(false);
 const profileError = ref('');
-const profileActionChart = shallowRef<echarts.ECharts | null>(null);
-const profileHourChart = shallowRef<echarts.ECharts | null>(null);
+const profileActionChart = shallowRef<EChartsType | null>(null);
+const profileHourChart = shallowRef<EChartsType | null>(null);
 
 /** 默认选中当前登录用户，读不到时回落到 1 */
 function readInitialUserId(): number {
@@ -302,11 +309,11 @@ const lfResolvedCount = ref(0);
 const lfLostCount = ref(0);
 const lfFoundCount = ref(0);
 
-const sentimentChart = shallowRef<echarts.ECharts | null>(null);
-const hotChart = shallowRef<echarts.ECharts | null>(null);
-const trendChart = shallowRef<echarts.ECharts | null>(null);
-const lfStatusChart = shallowRef<echarts.ECharts | null>(null);
-const lfCategoryChart = shallowRef<echarts.ECharts | null>(null);
+const sentimentChart = shallowRef<EChartsType | null>(null);
+const hotChart = shallowRef<EChartsType | null>(null);
+const trendChart = shallowRef<EChartsType | null>(null);
+const lfStatusChart = shallowRef<EChartsType | null>(null);
+const lfCategoryChart = shallowRef<EChartsType | null>(null);
 
 let closeStream: (() => void) | null = null;
 

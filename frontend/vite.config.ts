@@ -33,7 +33,29 @@ export default defineConfig({
     },
     proxy: {
       '/api': {
-        target: 'http://localhost:8000',
+        target: 'http://localhost:8010',
+        changeOrigin: true,
+      },
+      '/socket.io': {
+        target: 'http://localhost:8010',
+        ws: true,
+        changeOrigin: true,
+      },
+    },
+  },
+  // 生产预览（npm run preview）：.env.production 中 API 走同源相对路径，
+  // 本地预览没有 Nginx 转发，这里补上代理，行为与线上一致
+  preview: {
+    host: '0.0.0.0',
+    port: 5173,
+    proxy: {
+      '/api': {
+        target: 'http://localhost:8010',
+        changeOrigin: true,
+      },
+      '/socket.io': {
+        target: 'http://localhost:8010',
+        ws: true,
         changeOrigin: true,
       },
       // 后端 CMS 上传的静态资源（图片、banner）
