@@ -77,7 +77,9 @@ export function takePendingChanges(limit = 200): SearchChange[] {
   return getAuthDb()
     .prepare(
       `SELECT id, entity, entity_id, op, payload, status, retries, created_at
-         FROM search_change_log WHERE status = 'pending' ORDER BY id ASC LIMIT ?`
+         FROM search_change_log
+        WHERE status = 'pending' OR (status = 'failed' AND retries < 3)
+        ORDER BY id ASC LIMIT ?`
     )
     .all(limit) as SearchChange[];
 }

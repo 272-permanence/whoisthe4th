@@ -129,7 +129,13 @@ export async function upsertDoc(index: string, doc: Record<string, unknown> & { 
 
 /** 单条删除（实时双写用，文档不存在也视为成功） */
 export async function deleteDoc(index: string, id: string | number): Promise<void> {
-  await es('DELETE', `/${index}/_doc/${encodeURIComponent(String(id))}?refresh=false`);
+  try {
+    await es('DELETE', `/${index}/_doc/${encodeURIComponent(String(id))}?refresh=false`);
+  } catch (error) {
+    // 404 视为成功：文档本来就不存在（双写已删 / 重复消费），保证删除幂等
+    if (error instanceof EsError && error.status === 404) return;
+    throw error;
+  }
 }
 
 /** 集群健康 + 版本 */
