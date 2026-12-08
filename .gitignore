@@ -23,3 +23,5 @@ deploy/tomcat-cluster/tomcat1/
 deploy/tomcat-cluster/tomcat2/
 # 分享页打包产物
 .trae-html-share-packages/
+# Docker MySQL 数据目录（docker-compose.mysql.yml）
+mysql-data/
