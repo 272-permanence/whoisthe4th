@@ -61,7 +61,7 @@ const menuGroups = computed<MenuGroup[]>(() => [
   {
     title: '帮助与设置',
     items: [
-      { icon: 'contact', label: '在线客服', desc: '7×24 小时', onClick: () => router.push('/cs') },
+      { icon: 'contact', label: '在线客服', desc: '7×24 小时', onClick: () => router.push(isAdmin.value ? '/admin/cs' : '/cs') },
       { icon: 'question-o', label: '关于景区 AI', desc: '', onClick: () => showToast('v1.0 · 第八组课程项目') },
     ],
   },

@@ -462,17 +462,22 @@ async function handleCertLogin() {
 function afterLogin(result: LoginResult) {
   // 同步真实登录态到全局 store，否则 /dashboard 路由守卫读不到 token
   userStore.setToken(result.token);
+  // 保留后端返回的真实 role（admin / operator / user → visitor），不要降级
+  const rawRole = result.user.role;
+  const backendRole: 'admin' | 'operator' | 'visitor' =
+    rawRole === 'admin' || rawRole === 'operator' ? rawRole : 'visitor';
   userStore.setUserInfo({
     id: String(result.user.id),
     username: result.user.username,
     displayName: result.user.nickname ?? result.user.username,
-    role: result.user.role === 'admin' ? 'admin' : 'visitor',
+    role: backendRole,
   });
 
   const redirect = route.query.redirect as string | undefined;
   if (redirect) {
     router.replace(redirect);
-  } else if (result.user.role === 'admin') {
+  } else if (backendRole === 'admin' || backendRole === 'operator') {
+    // operator（运营/客服）也进后台，参与客服回复
     router.replace('/admin');
   } else {
     router.replace('/');
