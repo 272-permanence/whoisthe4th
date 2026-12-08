@@ -33,12 +33,17 @@ export default defineConfig({
     },
     proxy: {
       '/api': {
-        target: 'http://localhost:8010',
+        target: 'http://localhost:8000',
         changeOrigin: true,
       },
       '/socket.io': {
-        target: 'http://localhost:8010',
+        target: 'http://localhost:8000',
         ws: true,
+        changeOrigin: true,
+      },
+      // 后端上传的静态资源（商品图、首页 banner）
+      '/uploads': {
+        target: 'http://localhost:8000',
         changeOrigin: true,
       },
     },
@@ -50,11 +55,11 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': {
-        target: 'http://localhost:8010',
+        target: 'http://localhost:8000',
         changeOrigin: true,
       },
       '/socket.io': {
-        target: 'http://localhost:8010',
+        target: 'http://localhost:8000',
         ws: true,
         changeOrigin: true,
       },
