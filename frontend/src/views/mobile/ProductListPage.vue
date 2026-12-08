@@ -15,6 +15,7 @@ import {
   type HomeProduct,
 } from '../../api/home';
 import { useUserStore } from '../../stores/user';
+import ModuleSearch from '../../components/ModuleSearch.vue';
 
 const router = useRouter();
 const userStore = useUserStore();
@@ -97,6 +98,9 @@ onMounted(load);
         <p class="page-sub">西湖文创、纪念好物与在地风味</p>
       </div>
     </header>
+
+    <!-- 模块搜索（ES：全文 / 语义 / 纠错） -->
+    <ModuleSearch kind="product" placeholder="搜索商品，如 冰箱贴 / 通票" />
 
     <!-- 顶部分类筛选 -->
     <div class="cat-bar">

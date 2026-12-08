@@ -15,6 +15,7 @@ declare module 'vue' {
     ConversationList: typeof import('./src/components/interaction/ConversationList.vue')['default']
     HelloWorld: typeof import('./src/components/HelloWorld.vue')['default']
     Live2dAvatar: typeof import('./src/components/interaction/Live2dAvatar.vue')['default']
+    ModuleSearch: typeof import('./src/components/ModuleSearch.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
     TextInputBar: typeof import('./src/components/interaction/TextInputBar.vue')['default']

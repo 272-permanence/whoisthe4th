@@ -9,18 +9,22 @@
  */
 
 import { listProducts } from '../services/authDb.js';
+import { listPois } from '../services/poiService.js';
+import { executeReadLostFound } from '../lostFound/db.js';
 import {
   bulkIndex,
   deleteDoc,
   es,
   ES_ENABLED,
   ES_INDEX,
+  ES_LOST_INDEX,
+  ES_POI_INDEX,
   ES_SYNC_ENABLED,
   ES_SYNC_INTERVAL,
   upsertDoc
 } from './esClient.js';
 import { changeStats, markChanges, pendingCount, takePendingChanges } from './outbox.js';
-import { productToDoc } from './searchService.js';
+import { lostFoundToDoc, poiToDoc, productToDoc, type LostFoundItem } from './searchService.js';
 import { ensureIndices, ensureResultWindow } from './schema.js';
 
 /** 同步状态 */
@@ -55,14 +59,23 @@ export function syncStatus(): SyncStatus {
  * 全量重建：清空业务索引中的 product 文档并重新灌入
  * @param recreateIndex 是否删除索引重建（结构变更时用）
  */
-export async function fullReindex(recreateIndex = false): Promise<{ total: number; indexed: number; failed: number; tookMs: number }> {
+export async function fullReindex(recreateIndex = false): Promise<{
+  total: number;
+  indexed: number;
+  failed: number;
+  poi: number;
+  lost: number;
+  tookMs: number;
+}> {
   const startedAt = Date.now();
   // 只重建业务索引：千万级压测索引体积大、重建代价高，绝不能被业务重建连带删除
   if (recreateIndex) {
     await es('DELETE', `/${ES_INDEX}`).catch(() => undefined);
+    await es('DELETE', `/${ES_POI_INDEX}`).catch(() => undefined);
+    await es('DELETE', `/${ES_LOST_INDEX}`).catch(() => undefined);
   }
   await ensureIndices(false);
-  await ensureResultWindow(ES_INDEX);
+  await Promise.all([ensureResultWindow(ES_INDEX), ensureResultWindow(ES_POI_INDEX), ensureResultWindow(ES_LOST_INDEX)]);
 
   // 删除旧的 product 文档，避免已下线商品残留
   await fetch(`${process.env.ES_URL || 'http://127.0.0.1:9200'}/${ES_INDEX}/_delete_by_query?refresh=false`, {
@@ -74,11 +87,37 @@ export async function fullReindex(recreateIndex = false): Promise<{ total: numbe
   const products = listProducts();
   const docs = products.map((product) => productToDoc(product));
   const result = await bulkIndex(ES_INDEX, docs, 500);
+
+  // 景点：MySQL 不可用时跳过，不影响商品重建
+  let poiCount = 0;
+  try {
+    const pois = await listPois({ limit: 2000 });
+    const poiResult = await bulkIndex(ES_POI_INDEX, pois.map(poiToDoc), 500);
+    poiCount = poiResult.indexed;
+  } catch (error) {
+    state.lastError = `景点索引重建跳过：${error instanceof Error ? error.message : String(error)}`;
+  }
+
+  // 失物招领：同样允许 MySQL 不可用时降级
+  let lostCount = 0;
+  try {
+    const rows = await executeReadLostFound('SELECT * FROM lost_found ORDER BY id ASC LIMIT 5000');
+    const items = (rows as unknown as LostFoundItem[]) ?? [];
+    const lostResult = await bulkIndex(ES_LOST_INDEX, items.map(lostFoundToDoc), 500);
+    lostCount = lostResult.indexed;
+  } catch (error) {
+    state.lastError = `失物招领索引重建跳过：${error instanceof Error ? error.message : String(error)}`;
+  }
+
   // 立即刷新，保证重建后马上可搜
-  await es('POST', `/${ES_INDEX}/_refresh`).catch(() => undefined);
+  await Promise.all([
+    es('POST', `/${ES_INDEX}/_refresh`),
+    es('POST', `/${ES_POI_INDEX}/_refresh`),
+    es('POST', `/${ES_LOST_INDEX}/_refresh`)
+  ]).catch(() => undefined);
   state.lastRunAt = new Date().toISOString();
-  state.lastSynced = result.indexed;
-  return { total: docs.length, ...result, tookMs: Date.now() - startedAt };
+  state.lastSynced = result.indexed + poiCount + lostCount;
+  return { total: docs.length + poiCount + lostCount, ...result, poi: poiCount, lost: lostCount, tookMs: Date.now() - startedAt };
 }
 
 /** 消费一批变更日志并写入 ES */

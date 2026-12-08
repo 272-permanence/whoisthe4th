@@ -4,17 +4,34 @@
  */
 
 import type { Product } from '../services/authDb.js';
+import type { PoiItem } from '../services/poiService.js';
 import {
   countDocs,
   es,
   ES_BIG_INDEX,
   ES_INDEX,
+  ES_LOST_INDEX,
+  ES_POI_INDEX,
   type EsError
 } from './esClient.js';
 import { correctTypos, expandSemantic, stripStopPhrases } from './lexicon.js';
 
 /** 搜索模式 */
 export type SearchMode = 'fulltext' | 'semantic' | 'fuzzy';
+
+/** 业务搜索范围：商品 / 景点 / 失物招领；不传则三库全搜 */
+export type SearchKind = 'product' | 'poi' | 'lost';
+
+/**
+ * 根据业务范围解析要查询的索引
+ * @param kind 业务类型，缺省时对三个业务索引联合检索
+ */
+function resolveIndices(kind?: string): string[] {
+  if (kind === 'poi') return [ES_POI_INDEX];
+  if (kind === 'lost') return [ES_LOST_INDEX];
+  if (kind === 'product') return [ES_INDEX];
+  return [ES_INDEX, ES_POI_INDEX, ES_LOST_INDEX];
+}
 
 /** 一条搜索结果 */
 export interface SearchHit {
@@ -87,6 +104,61 @@ export function productToDoc(product: Product): Record<string, unknown> & { id: 
   };
 }
 
+/** 把景点实体转换成 ES 文档 */
+export function poiToDoc(poi: PoiItem): Record<string, unknown> & { id: number } {
+  const categoryLabel = String(poi.category ?? '');
+  const keywords = [poi.name, categoryLabel, poi.location ?? '', '西湖', '杭州', '景点', '导览'].filter(Boolean);
+  return {
+    id: poi.id,
+    kind: 'poi',
+    title: poi.name,
+    summary: poi.description ?? '',
+    description: poi.description ?? '',
+    category: categoryLabel,
+    tags: [categoryLabel, poi.location ?? ''].filter(Boolean),
+    city: '西湖',
+    price: null,
+    rating: 4.8,
+    popularity: 100,
+    suggest: keywords,
+    updated_at: new Date().toISOString()
+  };
+}
+
+/** 失物招领条目（MySQL lost_found 表） */
+export interface LostFoundItem {
+  id: number;
+  type: 'lost' | 'found';
+  category: string;
+  title: string;
+  description: string | null;
+  location: string | null;
+  publisher_name: string | null;
+  status: string;
+  created_at: string | Date;
+}
+
+/** 把失物招领条目转换成 ES 文档 */
+export function lostFoundToDoc(item: LostFoundItem): Record<string, unknown> & { id: number } {
+  const typeLabel = item.type === 'lost' ? '寻物启事' : '失物招领';
+  const keywords = [item.title, typeLabel, item.category, item.location ?? '', '失物', '招领'].filter(Boolean);
+  return {
+    id: item.id,
+    kind: 'lost',
+    title: item.title,
+    summary: item.description ?? item.location ?? '',
+    description: item.description ?? '',
+    category: item.category || typeLabel,
+    tags: [typeLabel, item.category, item.location ?? ''].filter(Boolean),
+    city: '西湖',
+    price: null,
+    rating: 4.5,
+    popularity: 0,
+    suggest: keywords,
+    updated_at: new Date(item.created_at || Date.now()).toISOString()
+  };
+}
+
 /** 把 ES 响应映射为业务结果 */
 function mapHits(hits: EsHit[]): SearchHit[] {
   return hits.map((hit) => ({
@@ -95,8 +167,8 @@ function mapHits(hits: EsHit[]): SearchHit[] {
     title: String(hit._source.title ?? ''),
     summary: String(hit._source.summary ?? ''),
     category: String(hit._source.category ?? ''),
-    price: hit._source.price === undefined ? null : Number(hit._source.price),
-    rating: hit._source.rating === undefined ? null : Number(hit._source.rating),
+    price: hit._source.price == null ? null : Number(hit._source.price),
+    rating: hit._source.rating == null ? null : Number(hit._source.rating),
     popularity: Number(hit._source.popularity ?? 0),
     highlight: {
       title: hit.highlight?.title?.[0],
@@ -124,10 +196,11 @@ export async function fullTextSearch(params: {
   page?: number;
   size?: number;
   index?: string;
+  kind?: string;
 }): Promise<SearchResult> {
   const page = Math.max(1, params.page ?? 1);
   const size = Math.min(50, Math.max(1, params.size ?? 10));
-  const index = params.index || ES_INDEX;
+  const index = params.index || resolveIndices(params.kind).join(',');
   const query = params.q.trim();
 
   const filter = params.category ? [{ term: { category: params.category } }] : [];
@@ -171,10 +244,11 @@ export async function fullTextSearch(params: {
  * @param q 已输入前缀
  * @param limit 返回条数
  */
-export async function suggest(q: string, limit = 8): Promise<string[]> {
+export async function suggest(q: string, limit = 8, kind?: string): Promise<string[]> {
   const prefix = q.trim();
   if (!prefix) return [];
-  const response = await es<EsSearchResponse>('GET', `/${ES_INDEX}/_search`, {
+  const index = resolveIndices(kind).join(',');
+  const response = await es<EsSearchResponse>('GET', `/${index}/_search`, {
     _source: false,
     size: 0,
     suggest: {
@@ -194,7 +268,7 @@ export async function suggest(q: string, limit = 8): Promise<string[]> {
 
   // 前缀兜底：completion 未命中时用 keyword 通配匹配中文任意位置
   if (fromSuggest.length === 0) {
-    const fallback = await es<EsSearchResponse>('GET', `/${ES_INDEX}/_search`, {
+    const fallback = await es<EsSearchResponse>('GET', `/${index}/_search`, {
       _source: ['title'],
       size: limit,
       query: {
@@ -220,6 +294,7 @@ export async function semanticSearch(params: {
   category?: string;
   page?: number;
   size?: number;
+  kind?: string;
 }): Promise<SearchResult> {
   const page = Math.max(1, params.page ?? 1);
   const size = Math.min(50, Math.max(1, params.size ?? 10));
@@ -258,7 +333,7 @@ export async function semanticSearch(params: {
   }
 
   const filter = params.category ? [{ term: { category: params.category } }] : [];
-  const response = await es<EsSearchResponse>('GET', `/${ES_INDEX}/_search`, {
+  const response = await es<EsSearchResponse>('GET', `/${resolveIndices(params.kind).join(',')}/_search`, {
     from: (page - 1) * size,
     size,
     track_total_hits: true,
@@ -287,11 +362,13 @@ export async function fuzzySearch(params: {
   category?: string;
   page?: number;
   size?: number;
+  kind?: string;
 }): Promise<SearchResult> {
   const page = Math.max(1, params.page ?? 1);
   const size = Math.min(50, Math.max(1, params.size ?? 10));
   const { corrected, fixes } = correctTypos(params.q.trim());
   const filter = params.category ? [{ term: { category: params.category } }] : [];
+  const index = resolveIndices(params.kind).join(',');
 
   const buildQuery = (text: string) => ({
     bool: {
@@ -312,7 +389,7 @@ export async function fuzzySearch(params: {
     }
   });
 
-  let response = await es<EsSearchResponse>('GET', `/${ES_INDEX}/_search`, {
+  let response = await es<EsSearchResponse>('GET', `/${index}/_search`, {
     from: (page - 1) * size,
     size,
     track_total_hits: true,
@@ -325,10 +402,10 @@ export async function fuzzySearch(params: {
   // 仍然无结果：用联想词做一次“你是不是想搜”
   let didYouMean: string | undefined;
   if (total === 0) {
-    const guesses = await suggest(corrected, 1).catch(() => []);
+    const guesses = await suggest(corrected, 1, params.kind).catch(() => []);
     if (guesses.length > 0) {
       didYouMean = guesses[0];
-      response = await es<EsSearchResponse>('GET', `/${ES_INDEX}/_search`, {
+      response = await es<EsSearchResponse>('GET', `/${index}/_search`, {
         from: 0,
         size,
         track_total_hits: true,
@@ -421,10 +498,15 @@ export async function deepPage(params: {
   return { mode: 'from', from, size, total, took: response.took, docs: mapDocs(response.hits.hits) };
 }
 
-/** 索引统计：业务索引 / 压测索引文档数 */
-export async function indexStats(): Promise<{ business: number; big: number }> {
-  const [business, big] = await Promise.all([countDocs(ES_INDEX), countDocs(ES_BIG_INDEX)]);
-  return { business, big };
+/** 索引统计：商品 / 景点 / 失物招领 / 压测索引文档数 */
+export async function indexStats(): Promise<{ business: number; poi: number; lost: number; big: number }> {
+  const [business, poi, lost, big] = await Promise.all([
+    countDocs(ES_INDEX),
+    countDocs(ES_POI_INDEX),
+    countDocs(ES_LOST_INDEX),
+    countDocs(ES_BIG_INDEX)
+  ]);
+  return { business, poi, lost, big };
 }
 
 export type { EsError };

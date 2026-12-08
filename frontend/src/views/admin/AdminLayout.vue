@@ -13,6 +13,7 @@ const menuItems = [
   { path: '/admin/logs', name: 'admin-logs', label: '日志中心' },
   { path: '/admin/content', name: 'admin-content', label: '内容管理' },
   { path: '/admin/products', name: 'admin-products', label: '商品管理' },
+  { path: '/admin/search', name: 'admin-search', label: '搜索与深分页' },
   { path: '/admin/users', name: 'admin-users', label: '用户管理' }
 ];
 

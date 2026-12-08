@@ -9,6 +9,7 @@
 import { onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { listPois, type Poi } from '../api/poi';
+import ModuleSearch from '../components/ModuleSearch.vue';
 
 const router = useRouter();
 
@@ -99,6 +100,9 @@ onMounted(() => {
       </div>
       <button class="ghost-btn" @click="router.push('/')">返回首页</button>
     </header>
+
+    <!-- 模块搜索（ES：全文 / 语义 / 纠错） -->
+    <ModuleSearch kind="poi" placeholder="搜索景点，如 断桥 / 雷峰塔" />
 
     <div class="toolbar">
       <div class="search-row">

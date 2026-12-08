@@ -10,6 +10,7 @@ import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
 import { useRouter } from 'vue-router';
 import { showToast, showConfirmDialog } from 'vant';
 import { getLostFoundList, updateLostFoundStatus, deleteLostFound, type LostFoundItem } from '../../api';
+import ModuleSearch from '../../components/ModuleSearch.vue';
 
 const router = useRouter();
 
@@ -211,6 +212,9 @@ onBeforeUnmount(() => {
       </div>
       <button class="head-publish" type="button" @click="goPublish">＋ 发布信息</button>
     </header>
+
+    <!-- 模块搜索（ES：全文 / 语义 / 纠错） -->
+    <ModuleSearch kind="lost" placeholder="搜索失物/招领，如 校园卡 / 钱包" />
 
     <!-- 类型切换 -->
     <div class="type-chips">

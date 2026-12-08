@@ -6,7 +6,7 @@
  *              completion 字段做自动补全、standard 字段配合 fuzziness 做错别字容错。
  */
 
-import { es, ES_BIG_INDEX, ES_INDEX } from './esClient.js';
+import { es, ES_BIG_INDEX, ES_INDEX, ES_LOST_INDEX, ES_POI_INDEX } from './esClient.js';
 
 /** 中文全文 + 前缀 + 纠错 + 补全 多字形映射 */
 const BUSINESS_MAPPING = {
@@ -104,6 +104,8 @@ const BIG_MAPPING = {
 export async function ensureIndices(recreate = false): Promise<void> {
   for (const [index, mapping] of [
     [ES_INDEX, BUSINESS_MAPPING],
+    [ES_POI_INDEX, BUSINESS_MAPPING],
+    [ES_LOST_INDEX, BUSINESS_MAPPING],
     [ES_BIG_INDEX, BIG_MAPPING]
   ] as const) {
     if (recreate) {

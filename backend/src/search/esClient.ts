@@ -14,6 +14,12 @@ export const ES_ENABLED = (process.env.ES_ENABLED || 'true') !== 'false';
 /** 业务索引（商品 / POI / 攻略等真实业务数据） */
 export const ES_INDEX = process.env.ES_INDEX || 'scenic_search_v1';
 
+/** 景点索引（景点导览页搜索） */
+export const ES_POI_INDEX = process.env.ES_POI_INDEX || 'scenic_poi_v1';
+
+/** 失物招领索引（失物招领页搜索） */
+export const ES_LOST_INDEX = process.env.ES_LOST_INDEX || 'scenic_lost_v1';
+
 /** 千万级压测索引（深分页演示） */
 export const ES_BIG_INDEX = process.env.ES_BIG_INDEX || 'scenic_docs_v1';
 

@@ -6,7 +6,7 @@
  *   - 游客页（首页/AI导览/攻略/失物招领/我的/商品/景点/导航/客服）统一挂在 MobileLayout 下，
  *     MobileLayout 按视口宽度切换“桌面顶部导航 / 移动底部 TabBar”，路径保持不变
  *   - PC 端独立页面：/qa /interact /dashboard
- *   - AdminLayout 嵌套：/admin → dashboard / content / products / kb / users
+ *   - AdminLayout 嵌套：/admin → dashboard / content / products / kb / users / search
  *   - 路由守卫：统一用 userStore（成员D），逻辑来自成员C（真跳 login 不是 console.warn）
  */
 import { createRouter, createWebHistory } from 'vue-router';
@@ -123,13 +123,7 @@ const routes = [
         component: () => import('../views/mobile/FavoritesPage.vue'),
         meta: { title: '我的收藏' },
       },
-      // 全站搜索（成员C：ES 全文/联想/语义/纠错/深分页）
-      {
-        path: 'search',
-        name: 'search',
-        component: () => import('../views/mobile/SearchPage.vue'),
-        meta: { title: '搜索', public: true },
-      },
+      // 全站搜索已下线：搜索改为各业务页内的 ModuleSearch 组件 + 后台「搜索与深分页」
 
       // 导航相关（成员B）
       {
@@ -234,6 +228,12 @@ const routes = [
         name: 'admin-logs',
         component: () => import('../views/admin/LogCenter.vue'),
         meta: { title: '日志中心' },
+      },
+      {
+        path: 'search',
+        name: 'admin-search',
+        component: () => import('../views/admin/SearchAdmin.vue'),
+        meta: { title: '搜索与深分页' },
       },
     ],
   },

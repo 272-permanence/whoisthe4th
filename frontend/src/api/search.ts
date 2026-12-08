@@ -1,14 +1,18 @@
 /**
  * @file 搜索前端 API
  * @author 第八组（成员C）
- * @date 2026-12-02
+ * @date 2026-12-02（2026-12-08 增加 kind 业务类型过滤 + admin 重建/同步接口）
  */
 import { API_BASE_URL } from '../constants/apiConstants';
+import { getCachedToken } from './auth';
 
 const PREFIX = '/api/v1/search';
 
 /** 搜索模式 */
 export type SearchMode = 'fulltext' | 'semantic' | 'fuzzy';
+
+/** 业务类型（商品 / 景点 / 失物招领） */
+export type SearchKind = 'product' | 'poi' | 'lost';
 
 /** 单条命中 */
 export interface SearchHit {
@@ -51,32 +55,84 @@ export interface DeepPageResult {
 export interface SearchHealth {
   enabled: boolean;
   es: { ok: boolean; version?: string; cluster?: string; error?: string };
-  indices: { business: string; big: string; businessCount: number; bigCount: number };
-  sync: { pending: number; stats: Record<string, number>; lastRunAt?: string; lastSynced: number };
-  seed: { running: boolean; total: number; done: number };
+  indices: {
+    business: string;
+    poi: string;
+    lost: string;
+    big: string;
+    businessCount: number;
+    poiCount: number;
+    lostCount: number;
+    bigCount: number;
+  };
+  sync: {
+    enabled: boolean;
+    running: boolean;
+    pending: number;
+    stats: Record<string, number>;
+    lastRunAt?: string;
+    lastSynced: number;
+    lastFailed: number;
+    lastError?: string;
+  };
+  seed: {
+    running: boolean;
+    total: number;
+    done: number;
+    index: string;
+    startedAt?: string;
+    finishedAt?: string;
+    error?: string;
+  };
 }
 
-async function getJson<T>(url: string): Promise<T> {
-  const res = await fetch(url);
+/** 全量重建结果 */
+export interface ReindexResult {
+  total: number;
+  indexed: number;
+  failed: number;
+  poi: number;
+  lost: number;
+  tookMs: number;
+}
+
+/** 增量同步结果 */
+export interface SyncResult {
+  synced: number;
+  failed: number;
+}
+
+async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, init);
   const payload = await res.json();
   if (payload.code !== 0) throw new Error(payload.message || `HTTP ${res.status}`);
   return payload.data as T;
 }
 
+/** admin 接口鉴权头（token 由登录体系写入 localStorage） */
+function authHeaders(): Record<string, string> {
+  const token = getCachedToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
 /** 搜索联想 */
-export async function suggestApi(q: string, limit = 8): Promise<string[]> {
-  return getJson<string[]>(`${API_BASE_URL}${PREFIX}/suggest?q=${encodeURIComponent(q)}&limit=${limit}`);
+export async function suggestApi(q: string, limit = 8, kind?: SearchKind): Promise<string[]> {
+  const qs = new URLSearchParams({ q, limit: String(limit) });
+  if (kind) qs.set('kind', kind);
+  return getJson<string[]>(`${API_BASE_URL}${PREFIX}/suggest?${qs.toString()}`);
 }
 
 /** 全文 / 语义 / 纠错检索 */
 export async function searchApi(params: {
   q: string;
   mode?: SearchMode;
+  kind?: SearchKind;
   category?: string;
   page?: number;
   size?: number;
 }): Promise<SearchResult> {
   const qs = new URLSearchParams({ q: params.q, mode: params.mode || 'fulltext' });
+  if (params.kind) qs.set('kind', params.kind);
   if (params.category) qs.set('category', params.category);
   if (params.page) qs.set('page', String(params.page));
   if (params.size) qs.set('size', String(params.size));
@@ -96,4 +152,35 @@ export async function deepPageApi(params: { from: number; size: number; mode: 'f
 /** 索引与同步状态 */
 export async function searchHealthApi(): Promise<SearchHealth> {
   return getJson<SearchHealth>(`${API_BASE_URL}${PREFIX}/health`);
+}
+
+/** 全量重建业务索引（admin） */
+export async function reindexApi(): Promise<ReindexResult> {
+  return getJson<ReindexResult>(`${API_BASE_URL}${PREFIX}/admin/reindex`, {
+    method: 'POST',
+    headers: authHeaders()
+  });
+}
+
+/** 立即执行一次增量同步（admin） */
+export async function syncApi(): Promise<SyncResult> {
+  return getJson<SyncResult>(`${API_BASE_URL}${PREFIX}/admin/sync`, {
+    method: 'POST',
+    headers: authHeaders()
+  });
+}
+
+/**
+ * 高亮 HTML 安全化：先整体转义，再恢复后端返回的 <em> 标签
+ * @param text 后端 highlight 片段
+ * @returns 可安全交给 v-html 的字符串
+ */
+export function safeHighlight(text?: string): string {
+  if (!text) return '';
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/&lt;em&gt;/g, '<em>')
+    .replace(/&lt;\/em&gt;/g, '</em>');
 }

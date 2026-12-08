@@ -31,7 +31,6 @@ const menuGroups = computed(() => [
     title: '我的服务',
     items: [
       { icon: 'shop-o', label: '文创商城', desc: '景区周边好物', onClick: () => router.push('/products') },
-      { icon: 'search', label: '全站搜索', desc: '景点 / 商品 / 攻略', onClick: () => router.push('/search') },
       { icon: 'star-o', label: '我的收藏', desc: '收藏的文创好物', onClick: () => router.push('/favorites') },
       { icon: 'location-o', label: '我的发布', desc: '失物招领 / 寻亲', onClick: () => showToast('功能开发中') },
       { icon: 'orders-o', label: '我的订单', desc: '商品购买记录', onClick: () => router.push('/orders') },

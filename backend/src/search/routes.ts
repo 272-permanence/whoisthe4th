@@ -13,7 +13,7 @@
 import { Router, type Request, type Response } from 'express';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { seedStatus, startSeedInBackground } from './bigData.js';
-import { ES_ENABLED, ES_INDEX, ES_BIG_INDEX, esHealth, type EsError } from './esClient.js';
+import { ES_ENABLED, ES_INDEX, ES_BIG_INDEX, ES_POI_INDEX, ES_LOST_INDEX, esHealth, type EsError } from './esClient.js';
 import { ensureIndices, ensureResultWindow } from './schema.js';
 import { deepPage, fuzzySearch, fullTextSearch, indexStats, semanticSearch, suggest } from './searchService.js';
 import { fullReindex, startSyncWorker, syncPendingChanges, syncStatus } from './sync.js';
@@ -46,10 +46,11 @@ router.get('/', async (req: Request, res: Response) => {
   }
   const mode = req.query.mode === 'semantic' || req.query.mode === 'fuzzy' ? req.query.mode : 'fulltext';
   const category = typeof req.query.category === 'string' && req.query.category ? req.query.category : undefined;
+  const kind = ['product', 'poi', 'lost'].includes(String(req.query.kind)) ? String(req.query.kind) : undefined;
   const page = Number(req.query.page || 1);
   const size = Number(req.query.size || 10);
   try {
-    const params = { q, category, page, size };
+    const params = { q, category, page, size, kind };
     const data =
       mode === 'semantic'
         ? await semanticSearch(params)
@@ -67,12 +68,13 @@ router.get('/suggest', async (req: Request, res: Response) => {
   if (!requireEs(res)) return;
   const q = typeof req.query.q === 'string' ? req.query.q : '';
   const limit = Number(req.query.limit || 8);
+  const kind = ['product', 'poi', 'lost'].includes(String(req.query.kind)) ? String(req.query.kind) : undefined;
   if (!q.trim()) {
     res.json({ code: 0, message: 'ok', data: [] });
     return;
   }
   try {
-    res.json({ code: 0, message: 'ok', data: await suggest(q, limit) });
+    res.json({ code: 0, message: 'ok', data: await suggest(q, limit, kind) });
   } catch (error) {
     fail(res, error);
   }
@@ -98,7 +100,9 @@ router.get('/deep', async (req: Request, res: Response) => {
 /** 索引 + 同步状态 */
 router.get('/health', async (_req: Request, res: Response) => {
   const es = await esHealth();
-  const stats = es.ok ? await indexStats().catch(() => ({ business: 0, big: 0 })) : { business: 0, big: 0 };
+  const stats = es.ok
+    ? await indexStats().catch(() => ({ business: 0, poi: 0, lost: 0, big: 0 }))
+    : { business: 0, poi: 0, lost: 0, big: 0 };
   res.json({
     code: 0,
     message: 'ok',
@@ -107,8 +111,12 @@ router.get('/health', async (_req: Request, res: Response) => {
       es,
       indices: {
         business: ES_INDEX,
+        poi: ES_POI_INDEX,
+        lost: ES_LOST_INDEX,
         big: ES_BIG_INDEX,
         businessCount: stats.business,
+        poiCount: stats.poi,
+        lostCount: stats.lost,
         bigCount: stats.big
       },
       sync: syncStatus(),
@@ -123,7 +131,7 @@ router.post('/admin/reindex', requireAuth, requireRole('admin'), async (req: Req
   try {
     const recreate = req.query.recreate === 'true';
     await ensureIndices(recreate);
-    await ensureResultWindow(ES_INDEX);
+    await Promise.all([ensureResultWindow(ES_INDEX), ensureResultWindow(ES_POI_INDEX), ensureResultWindow(ES_LOST_INDEX)]);
     const result = await fullReindex(recreate);
     res.json({ code: 0, message: 'ok', data: result });
   } catch (error) {
@@ -175,7 +183,11 @@ export async function initSearchModule(): Promise<void> {
     return;
   }
   await ensureIndices(false).catch(() => undefined);
-  await ensureResultWindow(ES_INDEX).catch(() => undefined);
+  await Promise.all([
+    ensureResultWindow(ES_INDEX),
+    ensureResultWindow(ES_POI_INDEX),
+    ensureResultWindow(ES_LOST_INDEX)
+  ]).catch(() => undefined);
   startSyncWorker();
   // eslint-disable-next-line no-console
   console.log(`[es] 搜索模块就绪：${health.version} / 索引 ${ES_INDEX}`);
