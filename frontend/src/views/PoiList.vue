@@ -9,7 +9,7 @@
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { listPois, type Poi } from '../api/poi';
-import { safeHighlight, searchApi, type SearchHit, type SearchResult } from '../api/search';
+import { matchedFragment, safeHighlight, searchApi, type SearchHit, type SearchResult } from '../api/search';
 import { trackClick, trackDwell } from '../utils/track';
 
 const router = useRouter();
@@ -285,6 +285,11 @@ onBeforeUnmount(() => {
           <h2 v-else>{{ row.poi.name }}</h2>
           <p v-if="row.highlight?.summary" class="desc" v-html="safeHighlight(row.highlight?.summary)" />
           <p v-else class="desc">{{ row.poi.description || '暂无简介' }}</p>
+          <p
+            v-if="row.highlight && !row.highlight.title && !row.highlight.summary && matchedFragment(row.highlight)"
+            class="desc"
+            v-html="'匹配片段：' + safeHighlight(matchedFragment(row.highlight))"
+          />
           <p class="location" v-if="row.poi.location">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0" />

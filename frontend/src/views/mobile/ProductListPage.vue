@@ -15,7 +15,7 @@ import {
   type HomeProduct,
 } from '../../api/home';
 import { useUserStore } from '../../stores/user';
-import { safeHighlight, searchApi, type SearchHit, type SearchResult } from '../../api/search';
+import { matchedFragment, safeHighlight, searchApi, type SearchHit, type SearchResult } from '../../api/search';
 import { trackClick, trackLike, trackFavorite, trackShare, trackDwell } from '../../utils/track';
 
 const router = useRouter();
@@ -272,6 +272,11 @@ onBeforeUnmount(() => {
             <span class="product-card__cat" v-if="row.product.category">{{ row.product.category }}</span>
             <span class="product-card__stock">库存 {{ row.product.stock }}</span>
           </div>
+          <div
+            v-if="row.highlight && !row.highlight.title && matchedFragment(row.highlight)"
+            class="product-card__meta"
+            v-html="'匹配片段：' + safeHighlight(matchedFragment(row.highlight))"
+          ></div>
           <div class="product-card__bottom">
             <span class="product-card__price">¥{{ Number(row.product.price).toFixed(2) }}</span>
           </div>
@@ -407,7 +412,8 @@ onBeforeUnmount(() => {
   margin-bottom: 6px;
 }
 /* 后端高亮片段 */
-.product-card__name :deep(em) {
+.product-card__name :deep(em),
+.product-card__meta :deep(em) {
   font-style: normal;
   color: #c2410c;
   background: #fff4e6;

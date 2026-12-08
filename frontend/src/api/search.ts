@@ -21,7 +21,14 @@ export interface SearchHit {
   price: number | null;
   rating: number | null;
   popularity: number;
-  highlight: { title?: string; summary?: string };
+  highlight: {
+    title?: string;
+    summary?: string;
+    description?: string;
+    tags?: string[];
+    city?: string;
+    'category.text'?: string[];
+  };
 }
 
 /** 搜索结果 */
@@ -184,4 +191,14 @@ export function safeHighlight(text?: string): string {
     .replace(/>/g, '&gt;')
     .replace(/&lt;em&gt;/g, '<em>')
     .replace(/&lt;\/em&gt;/g, '</em>');
+}
+
+/**
+ * 取一条命中里除标题外的高亮片段
+ * 语义扩展 / 错别字模糊命中时，标题里可能没有原关键词，
+ * 此时用摘要、描述、标签、分类上的高亮，避免“结果有、但看不到高亮”。
+ */
+export function matchedFragment(h?: SearchHit['highlight'] | null): string | undefined {
+  if (!h) return undefined;
+  return h.summary || h.description || h.tags?.[0] || h['category.text']?.[0] || h.city;
 }

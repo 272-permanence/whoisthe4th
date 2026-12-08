@@ -10,7 +10,7 @@ import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
 import { useRouter } from 'vue-router';
 import { showToast, showConfirmDialog } from 'vant';
 import { getLostFoundList, updateLostFoundStatus, deleteLostFound, type LostFoundItem } from '../../api';
-import { safeHighlight, searchApi, type SearchHit, type SearchResult } from '../../api/search';
+import { matchedFragment, safeHighlight, searchApi, type SearchHit, type SearchResult } from '../../api/search';
 
 const router = useRouter();
 
@@ -446,6 +446,11 @@ onBeforeUnmount(() => {
                   v-html="safeHighlight(row.highlight?.summary)"
                 ></div>
                 <div v-else-if="row.item.description" class="lf-card__desc">{{ row.item.description }}</div>
+                <div
+                  v-if="row.highlight && !row.highlight.title && !row.highlight.summary && matchedFragment(row.highlight)"
+                  class="lf-card__desc"
+                  v-html="'匹配片段：' + safeHighlight(matchedFragment(row.highlight))"
+                ></div>
                 <div class="lf-card__meta">
                   <span v-if="row.item.location"><van-icon name="location-o" />{{ row.item.location }}</span>
                   <span><van-icon name="clock-o" />{{ formatTime(row.item.created_at) }}</span>

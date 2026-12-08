@@ -39,12 +39,21 @@ export interface SearchHit {
   kind: string;
   title: string;
   summary: string;
+  description: string;
   category: string;
   price: number | null;
   rating: number | null;
   popularity: number;
+  tags: string[];
   /** 高亮片段（含 <em> 标签） */
-  highlight: { title?: string; summary?: string };
+  highlight: {
+    title?: string;
+    summary?: string;
+    description?: string;
+    tags?: string[];
+    city?: string;
+    'category.text'?: string[];
+  };
 }
 
 /** 搜索结果集 */
@@ -166,13 +175,19 @@ function mapHits(hits: EsHit[]): SearchHit[] {
     kind: String(hit._source.kind ?? ''),
     title: String(hit._source.title ?? ''),
     summary: String(hit._source.summary ?? ''),
+    description: String(hit._source.description ?? ''),
     category: String(hit._source.category ?? ''),
     price: hit._source.price == null ? null : Number(hit._source.price),
     rating: hit._source.rating == null ? null : Number(hit._source.rating),
     popularity: Number(hit._source.popularity ?? 0),
+    tags: Array.isArray(hit._source.tags) ? (hit._source.tags as unknown[]).map(String) : [],
     highlight: {
       title: hit.highlight?.title?.[0],
-      summary: hit.highlight?.summary?.[0]
+      summary: hit.highlight?.summary?.[0],
+      description: hit.highlight?.description?.[0],
+      tags: hit.highlight?.tags,
+      city: hit.highlight?.city?.[0],
+      'category.text': hit.highlight?.['category.text']
     }
   }));
 }
@@ -183,7 +198,11 @@ const HIGHLIGHT = {
   post_tags: ['</em>'],
   fields: {
     title: { number_of_fragments: 0 },
-    summary: { fragment_size: 90, number_of_fragments: 1 }
+    summary: { fragment_size: 90, number_of_fragments: 1 },
+    description: { fragment_size: 90, number_of_fragments: 1 },
+    'category.text': { number_of_fragments: 0 },
+    tags: { number_of_fragments: 0 },
+    city: { number_of_fragments: 0 }
   }
 };
 
@@ -313,9 +332,10 @@ export async function smartSearch(params: {
     {
       multi_match: {
         query: corrected,
-        fields: ['title^4', 'title.fuzzy^2', 'summary^1.5', 'description', 'category.text^1.2'],
+        fields: ['title^4', 'summary^1.5', 'description', 'category.text^1.2'],
         operator: 'or',
         fuzziness: 'AUTO',
+        prefix_length: 1,
         minimum_should_match: '60%',
         boost: 3
       }
@@ -365,6 +385,29 @@ export async function smartSearch(params: {
     }
   }
 
+  // ES 高亮只标注“查询显式命中的字段”，语义扩展/模糊命中时可能为空；
+  // 这里用命中的关键词做一次兜底标注，保证结果里能看到为什么命中
+  const needles = [corrected, stripped, residual, ...terms.map((item) => item.term)].filter(
+    (item): item is string => typeof item === 'string' && item.length >= 2
+  );
+  const hits = mapHits(response.hits.hits);
+  for (const hit of hits) {
+    if (hit.highlight.title || hit.highlight.summary) continue;
+    const title = markKeyword(hit.title, needles);
+    if (title) {
+      hit.highlight.title = title;
+      continue;
+    }
+    const summary = markKeyword(hit.summary, needles) ?? markKeyword(hit.description, needles);
+    if (summary) {
+      hit.highlight.summary = summary;
+      continue;
+    }
+    // 最后兜底：命中可能只出现在标签/分类上（如“文创”），把标签作为匹配证据展示
+    const tags = markKeyword(hit.tags.join(' / '), needles);
+    if (tags) hit.highlight.tags = [tags];
+  }
+
   return {
     total,
     took: response.took,
@@ -375,8 +418,17 @@ export async function smartSearch(params: {
     expanded: terms.map((item) => item.term),
     fixes,
     didYouMean,
-    hits: mapHits(response.hits.hits)
+    hits
   };
+}
+
+/** 在文本中标注首个命中的关键词（用于高亮兜底） */
+function markKeyword(text: string | undefined | null, needles: string[]): string | undefined {
+  if (!text) return undefined;
+  for (const needle of needles) {
+    if (text.includes(needle)) return text.replace(needle, `<em>${needle}</em>`);
+  }
+  return undefined;
 }
 
 /**
