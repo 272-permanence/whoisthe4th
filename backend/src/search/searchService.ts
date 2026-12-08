@@ -387,8 +387,9 @@ export async function smartSearch(params: {
 
   // ES 高亮只标注“查询显式命中的字段”，语义扩展/模糊命中时可能为空；
   // 这里用命中的关键词做一次兜底标注，保证结果里能看到为什么命中
+  // 单字查询（如「索」）ES 不会自动标注，这里保留用户原始输入参与兜底
   const needles = [corrected, stripped, residual, ...terms.map((item) => item.term)].filter(
-    (item): item is string => typeof item === 'string' && item.length >= 2
+    (item): item is string => typeof item === 'string' && item.length > 0 && (item.length >= 2 || item === corrected)
   );
   const hits = mapHits(response.hits.hits);
   for (const hit of hits) {
