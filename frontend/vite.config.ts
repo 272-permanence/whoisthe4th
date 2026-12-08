@@ -33,12 +33,12 @@ export default defineConfig({
     },
     proxy: {
       '/api': {
-        target: 'http://localhost:8020',
+        target: 'http://localhost:8000',
         changeOrigin: true,
       },
       // 后端 CMS 上传的静态资源（图片、banner）
       '/uploads': {
-        target: 'http://localhost:8020',
+        target: 'http://localhost:8000',
         changeOrigin: true,
       },
     },
