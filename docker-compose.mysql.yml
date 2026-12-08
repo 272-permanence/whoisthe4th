@@ -6,14 +6,14 @@
 #   docker compose -f docker-compose.mysql.yml down -v      停止并删除容器内数据卷
 #   清空重来：先 down，再删除 ./mysql-data 目录，最后重新 up
 #
-# 端口/账号与后端默认配置一致：127.0.0.1:3307 / root / 空密码 / 库 scenic_ai
+# 端口/账号与后端默认配置一致：127.0.0.1:3306 / root / 空密码 / 库 scenic_ai
 services:
   mysql:
     image: mysql:8.0
     container_name: scenic-mysql
     restart: unless-stopped
     ports:
-      - "3307:3306"
+      - "3306:3306"
     environment:
       MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
       MYSQL_DATABASE: scenic_ai
@@ -31,6 +31,10 @@ services:
       - ./backend/sql/03_seed_home_guide.sql:/docker-entrypoint-initdb.d/03_seed_home_guide.sql:ro
       - ./backend/sql/04_product_like.sql:/docker-entrypoint-initdb.d/04_product_like.sql:ro
       - ./backend/sql/rbac.sql:/docker-entrypoint-initdb.d/rbac.sql:ro
+      # 统一演示数据（06 幂等商品基准、07 失物招领快照）与账号库迁移脚本（08 幂等补列/建表）
+      - ./backend/sql/06_product_mysql_seed.sql:/docker-entrypoint-initdb.d/06_product_mysql_seed.sql:ro
+      - ./backend/sql/07_lost_found_snapshot.sql:/docker-entrypoint-initdb.d/07_lost_found_snapshot.sql:ro
+      - ./backend/sql/08_auth_to_mysql.sql:/docker-entrypoint-initdb.d/08_auth_to_mysql.sql:ro
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-u", "root"]
       interval: 5s
