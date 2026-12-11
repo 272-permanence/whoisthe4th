@@ -33,7 +33,10 @@ import {
   getMessages,
   genMsgId,
   getConversationId,
+  getUnreadCount,
+  clearUnread,
 } from './store.js';
+import { loadCsHistory, saveCsMessage } from './db.js';
 
 const log = createLogger('cs-socket');
 
@@ -80,7 +83,7 @@ export function initCsSocket(httpServer: HttpServer): void {
 
     // ========== 客服接入用户 ==========
     socket.on(ClientEvents.AGENT_JOIN, (payload: AgentJoinPayload, ack?: (...args: unknown[]) => void) => {
-      handleAgentJoin(socket, payload, ack);
+      void handleAgentJoin(socket, payload, ack);
     });
 
     // ========== 客服完成服务 ==========
@@ -196,6 +199,11 @@ function handleRegister(socket: Socket, payload: RegisterPayload, ack?: (res: Re
 
     // 回复用户：注册成功
     ack?.({ ok: true, user: { id: finalUserId, nickname: user.nickname, role: 'user' } });
+
+    // 已登录用户再次进入：回放历史消息，重新登录后仍能看到之前的对话
+    if (userId) {
+      void replayHistoryToUser(socket, finalUserId);
+    }
   }
 }
 
@@ -224,14 +232,27 @@ function handleUserSend(socket: Socket, payload: SendPayload): void {
     conversationId,
   };
   addMessage(conversationId, msg);
+  persistConversationMessage(msg, userId, user.nickname);
 
   // 回显给发送者自己（用户发完立刻能看到自己的消息）
   socket.emit(ServerEvents.NEW_MESSAGE, msg);
 
-  // 会话是共享的：所有接入了该用户会话的管理员都会实时收到同一条消息
-  socket.nsp.to(convRoom(userId)).emit(ServerEvents.NEW_MESSAGE, msg);
+  // 会话共享：已接入该会话的管理员实时收到完整消息
+  // 同时广播给 agents 房间：未点开该用户的管理员也能收到，前端按 conversationId 过滤，
+  // 避免把别的会话内容混进当前对话，只用于提示「有新消息」
+  const convId = convRoom(userId);
+  const hasWatcher = (socket.nsp.adapter.rooms.get(convId)?.size ?? 0) > 0;
+  socket.nsp.to(convId).to('agents').emit(ServerEvents.NEW_MESSAGE, msg);
 
-  log.INFO(`[WS] 用户 ${userId} 发消息 (${content.length}字) → 广播给会话内所有管理员`);
+  // 已经有管理员在看这个会话，视为已读，避免左侧列表长期挂红点
+  if (hasWatcher) {
+    clearUnread(conversationId);
+  }
+
+  // 刷新所有管理员的在线用户列表（未读数、服务中状态实时同步）
+  socket.nsp.to('agents').emit(ServerEvents.USER_LIST, getAllOnlineUserList());
+
+  log.INFO(`[WS] 用户 ${userId} 发消息 (${content.length}字) → 广播给全部在线管理员`);
 }
 
 /** 客服发消息 → 推给对应用户 */
@@ -265,6 +286,7 @@ function handleAgentSend(socket: Socket, payload: SendPayload): void {
     conversationId,
   };
   addMessage(conversationId, msg);
+  persistConversationMessage(msg, targetUserId, getOnlineUser(targetUserId)?.nickname ?? '用户');
 
   // 推给目标用户（用户在 user-{userId} 房间）
   socket.nsp.to(`user-${targetUserId}`).emit(ServerEvents.NEW_MESSAGE, msg);
@@ -275,8 +297,12 @@ function handleAgentSend(socket: Socket, payload: SendPayload): void {
   log.INFO(`[WS] 客服 ${agentId} → 用户 ${targetUserId} (${content.length}字)`);
 }
 
-/** 客服接入某个用户 */
-function handleAgentJoin(socket: Socket, payload: AgentJoinPayload, ack?: (res: { ok: boolean; messages?: ChatMessage[]; error?: string }) => void): void {
+/** 客服接入某个用户（在线用户走实时，离线用户也能打开历史会话） */
+async function handleAgentJoin(
+  socket: Socket,
+  payload: AgentJoinPayload,
+  ack?: (res: { ok: boolean; messages?: ChatMessage[]; online?: boolean; error?: string }) => void,
+): Promise<void> {
   const agentId = socket.data.agentId as string | undefined;
   if (!agentId) {
     ack?.({ ok: false, error: '未注册为客服' });
@@ -284,30 +310,82 @@ function handleAgentJoin(socket: Socket, payload: AgentJoinPayload, ack?: (res: 
   }
 
   const { userId } = payload;
-  const user = getOnlineUser(userId);
-  if (!user) {
-    ack?.({ ok: false, error: '该用户不在线' });
+  if (!userId) {
+    ack?.({ ok: false, error: '缺少 userId' });
     return;
   }
+
+  const user = getOnlineUser(userId);
 
   // 会话共享：接入 = 加入该用户的会话房间，房间内所有管理员实时同步消息
   const room = convRoom(userId);
   const alreadyWatched = (socket.nsp.adapter.rooms.get(room)?.size ?? 0) > 0;
   socket.join(room);
-  agentServeUser(agentId, userId);
+  if (user) {
+    agentServeUser(agentId, userId);
+  }
+
+  // 管理员已看到该会话，清掉未读并同步给其他管理员
+  clearUnread(getConversationId(userId));
+  socket.nsp.to('agents').emit(ServerEvents.USER_LIST, getAllOnlineUserList());
 
   // 通知用户：客服已接入（只有第一个接入的管理员触发，避免用户收到多条“已接入”）
-  if (!alreadyWatched) {
+  if (!alreadyWatched && user) {
     socket.nsp.to(`user-${userId}`).emit(ServerEvents.AGENT_CONNECTED, {
       agentId,
       nickname: getAgent(agentId)?.nickname ?? '客服',
     });
   }
 
-  log.INFO(`[WS] 客服 ${agentId} 接入用户 ${userId}`);
+  log.INFO(`[WS] 客服 ${agentId} 接入用户 ${userId}${user ? '' : '（用户已离线，仅回看历史）'}`);
 
-  // 返回该会话历史消息给客服
-  ack?.({ ok: true, messages: getMessages(getConversationId(userId)) });
+  // 返回该会话历史消息给客服（MySQL 持久化 + 内存未落库部分）
+  const history = await loadSessionHistory(userId);
+  ack?.({ ok: true, messages: history, online: !!user });
+}
+
+/**
+ * 会话历史：以 MySQL 为准，叠加内存中尚未落库的消息，按 id 去重后按时间排序
+ * @param userId 会话归属用户 ID
+ */
+async function loadSessionHistory(userId: string): Promise<ChatMessage[]> {
+  const conversationId = getConversationId(userId);
+  const memoryMessages = getMessages(conversationId);
+
+  let persisted: ChatMessage[] = [];
+  try {
+    persisted = await loadCsHistory(conversationId);
+  } catch (error) {
+    log.WARN(`读取会话历史失败 conversationId=${conversationId}: ${String(error)}`);
+  }
+
+  if (persisted.length === 0) {
+    return [...memoryMessages];
+  }
+
+  const merged = new Map<string, ChatMessage>();
+  for (const msg of persisted) merged.set(msg.id, msg);
+  for (const msg of memoryMessages) merged.set(msg.id, msg);
+  return Array.from(merged.values()).sort((a, b) => a.timestamp - b.timestamp);
+}
+
+/**
+ * 会话消息落库（异步写，失败只告警，不影响实时收发）
+ */
+function persistConversationMessage(msg: ChatMessage, userId: string, nickname: string): void {
+  void saveCsMessage(msg, userId, nickname).catch((error) => {
+    log.WARN(`会话消息落库失败 conversationId=${msg.conversationId}: ${String(error)}`);
+  });
+}
+
+/**
+ * 给用户回放历史消息：已登录用户重新进入客服页时恢复之前的对话
+ */
+async function replayHistoryToUser(socket: Socket, userId: string): Promise<void> {
+  const history = await loadSessionHistory(userId);
+  for (const msg of history) {
+    socket.emit(ServerEvents.NEW_MESSAGE, msg);
+  }
 }
 
 /** 客服完成服务 */
@@ -327,6 +405,8 @@ function handleAgentLeave(socket: Socket, payload: AgentLeavePayload): void {
     if ((socket.nsp.adapter.rooms.get(room)?.size ?? 0) === 0) {
       socket.nsp.to(`user-${leaveUserId}`).emit(ServerEvents.AGENT_DISCONNECTED, { agentId });
     }
+    // 同步「服务中」状态给所有管理员
+    socket.nsp.to('agents').emit(ServerEvents.USER_LIST, getAllOnlineUserList());
     log.INFO(`[WS] 客服 ${agentId} 离开用户 ${leaveUserId}`);
   }
 }
@@ -350,6 +430,8 @@ function handleDisconnect(socket: Socket, reason: string): void {
         socket.nsp.to(`user-${servingUserId}`).emit(ServerEvents.AGENT_DISCONNECTED, { agentId });
       }
     }
+    // 管理员掉线后，其余管理员的工作台需要刷新「服务中」状态
+    socket.nsp.to('agents').emit(ServerEvents.USER_LIST, getAllOnlineUserList());
   } else if (role === 'user') {
     const userId = socket.data.userId as string;
     removeOnlineUser(userId);
@@ -417,7 +499,7 @@ export function getAllOnlineUserList(): UserListItem[] {
       nickname: u.nickname,
       isLoggedIn: u.isLoggedIn,
       connectedAt: u.connectedAt,
-      unread: getMessages(convId).filter(m => m.role === 'user').length, // 用消息数做 MVP unread
+      unread: getUnreadCount(convId), // 用户发来且管理员还没看过的消息数
       conversationId: convId,
       servingAgent: servingAgents.length ? servingAgents.join('、') : null,
     };

@@ -7,10 +7,25 @@
  */
 import { Router, type Request, type Response } from 'express';
 import { getAllOnlineUserList, getConversationHistory } from '../ws/index.js';
+import { listCsConversations } from '../ws/db.js';
 import { createLogger } from '../common/logger.js';
 
 const router = Router();
 const log = createLogger('cs-rest');
+
+/**
+ * GET /api/v1/cs/conversations
+ * 客服工作台：历史会话列表（含已离线用户，保证重新登录后仍能看到之前的对话）
+ */
+router.get('/conversations', async (_req: Request, res: Response) => {
+  try {
+    const list = await listCsConversations();
+    res.json({ code: 0, message: 'ok', data: list });
+  } catch (error) {
+    log.WARN(`读取历史会话列表失败: ${String(error)}`);
+    res.json({ code: 0, message: 'ok', data: [] });
+  }
+});
 
 /**
  * GET /api/v1/cs/users

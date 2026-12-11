@@ -304,17 +304,18 @@ onBeforeUnmount(() => {
 }
 .cs-user__bubble--them .cs-user__bubble-time { text-align: left; }
 
-/* 系统消息 */
+/* 系统提示：居中的淡色小字，不用气泡 */
 .cs-user__system-wrap {
   align-self: center;
+  width: 100%;
+  text-align: center;
+  padding: 2px 0;
 }
 .cs-user__system {
-  display: inline-block;
-  padding: 4px 12px;
-  font-size: 12px;
-  color: var(--color-text-2, #7B827D);
-  background: #EDEEE9;
-  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--color-text-3, #A5AAA5);
+  letter-spacing: 0.2px;
 }
 
 /* 空态 */

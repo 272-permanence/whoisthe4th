@@ -13,6 +13,7 @@ import { ErrorCodeEnum } from './constants/errorCodes.js';
 import { HttpError } from './utils/httpError.js';
 import { createLogger } from './common/logger.js';
 import { initCsSocket } from './ws/index.js';
+import { initCsTables } from './ws/db.js';
 
 // ========== 路由导入 ==========
 // 成员A：语音交互 + 数据分析
@@ -169,6 +170,12 @@ async function bootstrap(): Promise<void> {
       await initLogTables();
     } catch (e) {
       log.WARN(`logs 数据表初始化跳过（MySQL 不可用）: ${String(e)}`);
+    }
+    // 客服会话消息表：保证重启/重新登录后仍能回看历史对话
+    try {
+      await initCsTables();
+    } catch (e) {
+      log.WARN(`客服会话表初始化跳过（MySQL 不可用，退化为纯内存）: ${String(e)}`);
     }
 
     // 后端通过 SQL / seed 写入 MySQL admin_user 的管理员账号，同步到本地认证库后才能登录后台/客服

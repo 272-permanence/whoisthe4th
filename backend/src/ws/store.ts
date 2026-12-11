@@ -126,9 +126,11 @@ export function addMessage(conversationId: string, msg: ChatMessage): void {
   list.push(msg);
   messages.set(conversationId, list);
 
-  // 增加未读数
-  const current = unreadCounts.get(conversationId) ?? 0;
-  unreadCounts.set(conversationId, current + 1);
+  // 只统计「用户发来、管理员尚未查看」的消息，客服自己发出的回复不计入未读
+  if (msg.role === 'user') {
+    const current = unreadCounts.get(conversationId) ?? 0;
+    unreadCounts.set(conversationId, current + 1);
+  }
 
   // MVP 内存存储上限：每个会话最多保留 200 条
   if (list.length > 200) {

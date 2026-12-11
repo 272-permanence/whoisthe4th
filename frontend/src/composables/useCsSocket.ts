@@ -34,6 +34,8 @@ export interface CsOnlineUser {
   isLoggedIn: boolean;
   connectedAt: number;
   conversationId: string;
+  /** 用户发来、管理员尚未查看的消息数（>0 时左侧显示红点） */
+  unread: number;
   servingAgent: string | null;
 }
 
@@ -87,7 +89,13 @@ export interface UseCsSocketReturn {
 }
 
 /** 单例：全局 socket 实例，避免多次 connect */
-let _socket: Socket | null = null;
+let _socket: Socket | null = null
+
+/**
+ * 客服当前正在查看的会话 ID（conversationId）
+ * 其他会话的新消息不塞进对话区，只通过左侧列表未读数提示，避免消息串台
+ */
+let _activeConversationId: string | null = null;
 
 export function useCsSocket() {
   const status = ref<CsConnectionStatus>('idle');
@@ -129,6 +137,11 @@ export function useCsSocket() {
     });
 
     _socket.on(EVENTS.NEW_MESSAGE, (msg: CsMessage) => {
+      // 客服视角：服务端会把所有用户的消息推给全部管理员，
+      // 这里只接收当前打开会话的消息，其余会话靠左侧未读红点提示
+      if (identity.value?.role === 'agent' && _activeConversationId !== msg.conversationId) {
+        return
+      }
       messages.value.push(msg);
     });
 
@@ -151,11 +164,12 @@ export function useCsSocket() {
     });
 
     _socket.on(EVENTS.AGENT_CONNECTED, (info: { agentId: string; nickname: string }) => {
-      // 用户视角：收到客服已接入的系统消息
+      // 用户视角：客服接入提示，用 sys- 前缀标记为系统提示，
+      // 页面渲染为居中的淡色小字，而不是聊天气泡
       messages.value.push({
-        id: `sys-${Date.now()}`,
+        id: `sys-${Date.now()}-connected`,
         role: 'agent',
-        senderId: info.agentId,
+        senderId: `sys-${info.agentId}`,
         senderName: info.nickname,
         content: `客服 ${info.nickname} 已接入`,
         timestamp: Date.now(),
@@ -166,9 +180,9 @@ export function useCsSocket() {
     _socket.on(EVENTS.AGENT_DISCONNECTED, (info: { agentId: string }) => {
       // 用户视角：客服离开
       messages.value.push({
-        id: `sys-${Date.now()}`,
+        id: `sys-${Date.now()}-disconnected`,
         role: 'agent',
-        senderId: info.agentId,
+        senderId: 'sys-system',
         senderName: '客服',
         content: '客服已离开，请稍候',
         timestamp: Date.now(),
@@ -246,6 +260,7 @@ export function useCsSocket() {
     _socket = null;
     status.value = 'idle';
     identity.value = null;
+    _activeConversationId = null;
   }
 
   function userSend(content: string): void {
@@ -264,6 +279,8 @@ export function useCsSocket() {
         reject(new Error('未连接'));
         return;
       }
+      // 先标记当前会话，避免历史消息返回前到达的实时消息被过滤掉
+      _activeConversationId = `conv-${userId}`;
       _socket.emit(
         EVENTS.AGENT_JOIN,
         { userId },
@@ -281,6 +298,10 @@ export function useCsSocket() {
 
   function agentLeave(userId?: string): void {
     if (!_socket) return;
+    // 离开会话后不再接收该会话的实时消息，避免切走后仍往对话区追加
+    if (userId === undefined || _activeConversationId === `conv-${userId}`) {
+      _activeConversationId = null;
+    }
     _socket.emit(EVENTS.AGENT_LEAVE, { userId });
   }
 

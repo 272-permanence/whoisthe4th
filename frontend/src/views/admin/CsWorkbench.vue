@@ -12,6 +12,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router';
 import { useUserStore } from '../../stores/user';
 import { useCsSocket, type CsMessage, type CsOnlineUser } from '../../composables/useCsSocket';
+import { API_BASE_URL } from '../../constants/apiConstants';
 
 const router = useRouter();
 const userStore = useUserStore();
@@ -29,10 +30,73 @@ const {
   clearMessages,
 } = useCsSocket();
 
-const selectedUser = ref<CsOnlineUser | null>(null);
+const selectedUser = ref<CsListItem | null>(null);
 const inputText = ref('');
 const listRef = ref<HTMLElement | null>(null);
 const joinLoading = ref(false);
+
+/** 后端返回的历史会话（含已离线用户），保证重新登录后仍能看到之前的对话 */
+interface CsHistoryConversation {
+  userId: string;
+  nickname: string;
+  conversationId: string;
+  lastMessage: string;
+  lastTs: number;
+  lastRole: 'user' | 'agent';
+}
+
+/** 左侧列表条目：在线用户 + 历史会话合并后的结构 */
+interface CsListItem extends CsOnlineUser {
+  /** 是否在线；离线条目只能回看历史 */
+  online: boolean;
+  /** 最后一条消息内容（离线条目用于预览） */
+  lastMessage?: string;
+  /** 最后一条消息时间（离线条目用于排序展示） */
+  lastTs?: number;
+}
+
+const historyConversations = ref<CsHistoryConversation[]>([]);
+
+/** 左侧列表：在线用户优先，历史里已离线且不在线的会话追加在后 */
+const listItems = computed<CsListItem[]>(() => {
+  const onlineIds = new Set(onlineUsers.value.map((u) => u.id));
+  const online = onlineUsers.value.map<CsListItem>((u) => ({ ...u, online: true }));
+  const offline = historyConversations.value
+    .filter((c) => !onlineIds.has(c.userId))
+    .map<CsListItem>((c) => ({
+      id: c.userId,
+      nickname: c.nickname,
+      isLoggedIn: true,
+      connectedAt: c.lastTs,
+      conversationId: c.conversationId,
+      unread: 0,
+      servingAgent: null,
+      online: false,
+      lastMessage: c.lastMessage,
+      lastTs: c.lastTs,
+    }));
+  return [...online, ...offline];
+});
+
+/**
+ * 拉取历史会话列表（MySQL 持久化，重启后端/重新登录后依然存在）
+ */
+async function loadHistoryConversations(): Promise<void> {
+  try {
+    const resp = await fetch(`${API_BASE_URL}/api/v1/cs/conversations`);
+    const json = await resp.json();
+    if (json?.code === 0) {
+      historyConversations.value = (json.data ?? []) as CsHistoryConversation[];
+    }
+  } catch {
+    // 静默失败：MySQL 不可用时只展示在线用户
+  }
+}
+
+/** 时间格式化（列表里只显示时分） */
+function formatTime(ts: number): string {
+  return new Date(ts).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+}
 
 /** 客服昵称（优先用登录用户名） */
 const agentNickname = computed(() => userStore.userInfo?.displayName || userStore.userInfo?.username || '客服');
@@ -41,8 +105,8 @@ const agentUserId = computed(() => userStore.userInfo?.id ?? undefined);
 /** 当前连接状态是否可用 */
 const canChat = computed(() => status.value === 'connected' && !!selectedUser.value);
 
-/** 在线用户数 */
-const onlineCount = computed(() => onlineUsers.value.length);
+/** 左侧列表条数（在线 + 历史离线会话） */
+const onlineCount = computed(() => listItems.value.length);
 
 /**
  * 是否是当前登录管理员自己发的消息
@@ -67,7 +131,7 @@ watch(status, async (s) => {
 /**
  * 选择一个用户开始对话
  */
-async function selectUser(user: CsOnlineUser): Promise<void> {
+async function selectUser(user: CsListItem): Promise<void> {
   // 如果之前在服务别的用户，先 leave
   if (selectedUser.value && selectedUser.value.id !== user.id) {
     agentLeave(selectedUser.value.id);
@@ -125,6 +189,13 @@ onMounted(async () => {
   } catch (err) {
     alert(`客服连接失败: ${err instanceof Error ? err.message : '未知错误'}\n请刷新页面重试`);
   }
+  // 历史会话与在线列表一起加载，重新登录后也能看到之前的对话
+  void loadHistoryConversations();
+});
+
+/** 在线用户变化（上线/下线/新消息）时同步刷新历史会话列表 */
+watch(onlineUsers, () => {
+  void loadHistoryConversations();
 });
 
 onBeforeUnmount(() => {
@@ -150,17 +221,17 @@ onBeforeUnmount(() => {
 
     <!-- 主体：左侧用户列表 + 右侧对话区 -->
     <div class="cs-wb__body">
-      <!-- ========= 左侧：在线用户列表 ========= -->
+      <!-- ========= 左侧：会话列表（在线 + 历史离线） ========= -->
       <aside class="cs-wb__sidebar">
         <div class="cs-wb__sidebar-title">
-          在线用户 <span class="cs-wb__badge">{{ onlineCount }}</span>
+          会话列表 <span class="cs-wb__badge">{{ onlineCount }}</span>
         </div>
-        <div v-if="onlineUsers.length === 0" class="cs-wb__sidebar-empty">
-          暂无在线用户
+        <div v-if="listItems.length === 0" class="cs-wb__sidebar-empty">
+          暂无会话记录
         </div>
         <ul v-else class="cs-wb__user-list">
           <li
-            v-for="u in onlineUsers"
+            v-for="u in listItems"
             :key="u.id"
             :class="['cs-wb__user-item', selectedUser?.id === u.id ? 'cs-wb__user-item--active' : '']"
             @click="selectUser(u)"
@@ -172,10 +243,18 @@ onBeforeUnmount(() => {
               <div class="cs-wb__user-name">
                 {{ u.nickname }}
                 <span v-if="!u.isLoggedIn" class="cs-wb__user-tag">游客</span>
+                <span v-if="!u.online" class="cs-wb__user-tag cs-wb__user-tag--offline">离线</span>
+                <span v-if="u.unread > 0" class="cs-wb__unread">{{ u.unread > 99 ? '99+' : u.unread }}</span>
               </div>
               <div class="cs-wb__user-sub">
-                接入时间 {{ new Date(u.connectedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) }}
-                <span v-if="u.servingAgent" class="cs-wb__user-serving">· 服务中</span>
+                <template v-if="u.online">
+                  接入时间 {{ formatTime(u.connectedAt) }}
+                  <span v-if="u.servingAgent" class="cs-wb__user-serving">· 服务中</span>
+                </template>
+                <template v-else>
+                  最后消息 {{ formatTime(u.lastTs ?? u.connectedAt) }}
+                  <span v-if="u.lastMessage" class="cs-wb__user-preview">· {{ u.lastMessage }}</span>
+                </template>
               </div>
             </div>
           </li>
@@ -196,6 +275,7 @@ onBeforeUnmount(() => {
           <div class="cs-wb__chat-title">
             <span class="cs-wb__chat-name">{{ selectedUser.nickname }}</span>
             <span class="cs-wb__chat-sub">ID: {{ selectedUser.id }}</span>
+            <span v-if="!selectedUser.online" class="cs-wb__chat-sub">· 该用户已离线，仅可回看历史</span>
           </div>
 
           <!-- 消息列表 -->
@@ -391,6 +471,34 @@ onBeforeUnmount(() => {
   padding: 1px 6px;
   border-radius: 4px;
   font-weight: 400;
+}
+.cs-wb__user-tag--offline {
+  background: #eef0f2;
+  color: #9ca3af;
+}
+/* 历史会话的最后一条消息预览，过长省略 */
+.cs-wb__user-preview {
+  display: inline-block;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+/* 未读消息红点：管理员没点开该用户时，也能第一时间看到有新消息 */
+.cs-wb__unread {
+  margin-left: auto;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: #ef4444;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.15);
 }
 .cs-wb__user-sub {
   font-size: 12px;
