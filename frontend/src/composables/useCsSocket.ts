@@ -177,7 +177,7 @@ export function useCsSocket() {
       });
     });
 
-    _socket.on(EVENTS.AGENT_DISCONNECTED, (info: { agentId: string }) => {
+    _socket.on(EVENTS.AGENT_DISCONNECTED, () => {
       // 用户视角：客服离开
       messages.value.push({
         id: `sys-${Date.now()}-disconnected`,
