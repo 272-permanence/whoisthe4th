@@ -331,7 +331,7 @@ onMounted(loadHome);
             :key="poi.id"
             type="button"
             class="poi-item"
-            @click="router.push('/pois')"
+            @click="router.push(`/pois/${poi.id}`)"
           >
             <span class="poi-item__dot" />
             <span class="poi-item__name">{{ poi.name }}</span>

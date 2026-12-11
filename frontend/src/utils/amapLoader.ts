@@ -11,6 +11,7 @@ export interface AmapMap {
   remove(overlay: unknown | unknown[]): void;
   setFitView(overlays?: unknown[], immediately?: boolean, avoidOutOfView?: boolean, allowPolyline?: boolean): void;
   setZoomAndCenter(zoom: number, center: [number, number]): void;
+  setCenter(center: [number, number]): void;
   getZoom(): number;
   on(event: string, handler: () => void): void;
   destroy(): void;

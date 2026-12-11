@@ -37,7 +37,6 @@ const keyword = ref('');
 const activeCategory = ref('');
 const loading = ref(false);
 const errorMsg = ref('');
-const selected = ref<Poi | null>(null);
 const pageStartAt = ref(Date.now());
 
 /** 智能检索结果（null 表示非搜索态，继续走 /poi/list 原始数据） */
@@ -186,15 +185,15 @@ function selectCategory(value: string): void {
 }
 
 /**
- * 打开景点详情弹窗
+ * 进入景点详情页
  */
 function openPoiDetail(poi: Poi): void {
-  selected.value = poi;
   trackClick(String(poi.id), 'poi', {
     page: 'poi',
     category: poi.category,
     from: 'poi-card',
   });
+  void router.push(`/pois/${poi.id}`);
 }
 
 /**
@@ -207,34 +206,9 @@ function formatCoordinate(poi: Poi): string {
   return `${poi.longitude.toFixed(5)}, ${poi.latitude.toFixed(5)}`;
 }
 
-/**
- * 跳转到导航页并带上终点
- * @param poi 景点
- */
-function goNavigate(poi: Poi): void {
-  trackClick(String(poi.id), 'poi', {
-    page: 'poi',
-    category: poi.category,
-    from: 'navigate-btn',
-  });
-  selected.value = null;
-  void router.push({ path: '/navigate', query: { dest: String(poi.id) } });
-}
-
 function goHome(): void {
   trackClick('back-home', 'poi-page', { page: 'poi' });
   void router.push('/');
-}
-
-function closeModal(): void {
-  if (selected.value) {
-    trackClick(String(selected.value.id), 'poi', {
-      page: 'poi',
-      category: selected.value.category,
-      from: 'close-modal',
-    });
-  }
-  selected.value = null;
 }
 
 onMounted(() => {
@@ -331,41 +305,6 @@ onBeforeUnmount(() => {
         </article>
       </div>
     </template>
-
-    <!-- 详情弹窗 -->
-    <div v-if="selected" class="modal-mask" @click.self="closeModal">
-      <div class="modal">
-        <button class="close-btn" aria-label="关闭" @click="closeModal">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M18 6 6 18" />
-            <path d="m6 6 12 12" />
-          </svg>
-        </button>
-        <span class="badge">{{ CATEGORY_LABELS[selected.category] ?? selected.category }}</span>
-        <h2>{{ selected.name }}</h2>
-        <p class="modal-desc">{{ selected.description || '暂无简介' }}</p>
-        <dl class="meta">
-          <div>
-            <dt>位置</dt>
-            <dd>{{ selected.location || '暂无' }}</dd>
-          </div>
-          <div>
-            <dt>坐标</dt>
-            <dd>{{ formatCoordinate(selected) }}</dd>
-          </div>
-        </dl>
-        <div class="modal-actions">
-          <button class="ghost-btn" @click="closeModal">关闭</button>
-          <button
-            class="primary-btn"
-            :disabled="selected.longitude === null || selected.latitude === null"
-            @click="goNavigate(selected)"
-          >
-            导航前往
-          </button>
-        </div>
-      </div>
-    </div>
   </div>
 </template>
 
@@ -653,83 +592,6 @@ onBeforeUnmount(() => {
   margin-top: 4px;
   font-size: 12px;
   color: var(--color-primary);
-}
-
-.modal-mask {
-  position: fixed;
-  inset: 0;
-  background: rgba(16, 24, 20, 0.45);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-  z-index: var(--z-modal-mask, 40);
-}
-
-.modal {
-  position: relative;
-  width: 100%;
-  max-width: 520px;
-  padding: 24px;
-  border-radius: 8px;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  box-shadow: var(--shadow-lg);
-}
-
-.modal h2 {
-  margin: 10px 0 12px;
-  font-size: 20px;
-  color: var(--color-text);
-}
-
-.modal-desc {
-  margin: 0 0 16px;
-  color: var(--color-text-2);
-  font-size: 14px;
-  line-height: 1.7;
-}
-
-.meta {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 12px;
-  margin: 0 0 20px;
-}
-
-.meta dt {
-  font-size: 12px;
-  color: var(--color-text-3);
-}
-
-.meta dd {
-  margin: 4px 0 0;
-  font-size: 13px;
-  color: var(--color-text);
-}
-
-.modal-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-}
-
-.close-btn {
-  position: absolute;
-  top: 14px;
-  right: 14px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 4px;
-  border: none;
-  background: transparent;
-  color: var(--color-text-3);
-  cursor: pointer;
-}
-
-.close-btn:hover {
-  color: var(--color-text);
 }
 
 @media (max-width: 640px) {

@@ -155,6 +155,12 @@ const routes = [
         meta: { title: '景点导览' },
       },
       {
+        path: 'pois/:id',
+        name: 'poi-detail',
+        component: () => import('../views/mobile/PoiDetail.vue'),
+        meta: { title: '景点详情' },
+      },
+      {
         path: 'navigate',
         name: 'navigate',
         component: () => import('../views/Navigate.vue'),
