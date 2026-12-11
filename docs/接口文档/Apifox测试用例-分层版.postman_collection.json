@@ -1373,10 +1373,10 @@
                 "register"
               ]
             },
-            "description": "注册新用户。",
+            "description": "注册新用户：用户名用 prerequest 脚本按时间戳动态生成，避免重复运行因用户名已存在返回 409。",
             "body": {
               "mode": "raw",
-              "raw": "{\"username\": \"testuser01\", \"password\": \"test123\", \"nickname\": \"测试用户\"}",
+              "raw": "{\"username\": \"{{regUser}}\", \"password\": \"test123\", \"nickname\": \"测试用户\"}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1385,6 +1385,17 @@
             }
           },
           "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var u = \"testuser_\" + Date.now();",
+                  "pm.environment.set(\"regUser\", u);",
+                  "console.log(\"注册用户名:\", u);"
+                ]
+              }
+            },
             {
               "listen": "test",
               "script": {
@@ -2143,10 +2154,10 @@
                 "notify"
               ]
             },
-            "description": "演示态：支付回调 mock。",
+            "description": "演示态：支付回调 mock。实测 verifyNotify 只认 {orderNo, result}，result=success 表示支付成功；原写的 status=paid 字段名错误导致 400，已修正。",
             "body": {
               "mode": "raw",
-              "raw": "{\"orderNo\": \"{{orderNo}}\", \"status\": \"paid\"}",
+              "raw": "{\"orderNo\": \"{{orderNo}}\", \"result\": \"success\"}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -2160,7 +2171,8 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });"
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"业务 code=0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.eql(0);\n});"
                 ]
               }
             }
