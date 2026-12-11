@@ -323,8 +323,12 @@ onMounted(() => {
         @mousedown.prevent="startRecording"
         @mouseup.prevent="stopRecording"
       >
-        <span v-if="!isRecording">🎤</span>
-        <span v-else class="mobile-chat__mic-pulse">●</span>
+        <svg class="mobile-chat__mic-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <rect x="9" y="2.8" width="6" height="11" rx="3" />
+          <path d="M5.5 11.2a6.5 6.5 0 0 0 13 0" />
+          <path d="M12 17.8v3.4" />
+          <path d="M8.8 21.2h6.4" />
+        </svg>
       </button>
 
       <!-- 实时音量条（仅录音时显示） -->
@@ -579,21 +583,32 @@ onMounted(() => {
 
 /* 麦克风按钮（大号圆形） */
 .mobile-chat__mic {
+  position: relative;
   flex-shrink: 0;
-  width: 52px;
-  height: 52px;
+  width: 54px;
+  height: 54px;
   border-radius: 50%;
   border: none;
-  background: var(--color-primary, #526F61);
+  background: linear-gradient(160deg, #6a8a79, var(--color-primary, #526F61));
   color: #fff;
-  font-size: 22px;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 3px 10px rgba(82, 111, 97, 0.35);
-  transition: transform 0.1s, background 0.2s;
+  box-shadow: 0 4px 12px rgba(82, 111, 97, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  transition: transform 0.1s, background 0.2s, box-shadow 0.2s;
   touch-action: none;
   cursor: pointer;
+}
+
+.mobile-chat__mic-icon {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
 }
 
 .mobile-chat__mic:active {
@@ -607,23 +622,35 @@ onMounted(() => {
 }
 
 .mobile-chat__mic--recording {
-  background: var(--color-danger, #C45F55);
+  background: linear-gradient(160deg, #d47066, var(--color-danger, #C45F55));
   animation: mic-pulse 1.2s ease-in-out infinite;
 }
 
-.mobile-chat__mic-pulse {
-  display: inline-block;
-  animation: blink 0.6s ease-in-out infinite;
+/* 录音时向外扩散的呼吸光环 */
+.mobile-chat__mic--recording::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(196, 95, 85, 0.6);
+  animation: mic-ring 1.6s ease-out infinite;
+  pointer-events: none;
 }
 
 @keyframes mic-pulse {
-  0%, 100% { box-shadow: 0 3px 10px rgba(196, 95, 85, 0.4); }
-  50%      { box-shadow: 0 3px 20px rgba(196, 95, 85, 0.7); }
+  0%, 100% { box-shadow: 0 3px 10px rgba(196, 95, 85, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.25); }
+  50%      { box-shadow: 0 3px 20px rgba(196, 95, 85, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.25); }
 }
 
-@keyframes blink {
-  0%, 100% { opacity: 1; }
-  50%      { opacity: 0.3; }
+@keyframes mic-ring {
+  0% {
+    transform: scale(1);
+    opacity: 0.8;
+  }
+  100% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
 }
 
 /* 音量条 */
