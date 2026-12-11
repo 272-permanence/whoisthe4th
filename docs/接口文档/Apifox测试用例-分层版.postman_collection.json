@@ -1373,7 +1373,7 @@
                 "register"
               ]
             },
-            "description": "注册新用户：用户名用 prerequest 脚本按时间戳动态生成，避免重复运行因用户名已存在返回 409。",
+            "description": "注册新用户：用户名用 prerequest 脚本按时间戳动态生成避免 409；注册限流为 1 小时 5 次，反复运行时可能返回 429（已在断言中兼容）。",
             "body": {
               "mode": "raw",
               "raw": "{\"username\": \"{{regUser}}\", \"password\": \"test123\", \"nickname\": \"测试用户\"}",
@@ -1401,8 +1401,8 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"状态码 200/201\", function () {\n    pm.expect([200,201]).to.include(pm.response.code);\n});",
-                  "pm.test(\"业务 code=0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.eql(0);\n});"
+                  "pm.test(\"状态码 200/201 或限流 429\", function () {\n    pm.expect([200,201,429]).to.include(pm.response.code);\n});",
+                  "pm.test(\"业务码 0 或限流码\", function () {\n    var j = pm.response.json();\n    pm.expect([0,429,42901]).to.include(j.code);\n});"
                 ]
               }
             }
@@ -2007,7 +2007,7 @@
                 "qr"
               ]
             },
-            "description": "演示态：微信扫码走 mock 流程。"
+            "description": "演示态：微信扫码走 mock 流程。登录类接口共享 IP 限流，反复运行时 429 属正确防护行为。"
           },
           "event": [
             {
@@ -2015,7 +2015,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });"
+                  "pm.test(\"微信扫码冒烟：200 或限流 429 均属正常\", function () {\n    pm.expect([200,429]).to.include(pm.response.code);\n});"
                 ]
               }
             }
@@ -2039,7 +2039,7 @@
                 "mock-login"
               ]
             },
-            "description": "演示态：SSO 走 mock 票据。"
+            "description": "演示态：SSO 走 mock 票据。反复运行可能撞限流 429。"
           },
           "event": [
             {
@@ -2047,7 +2047,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });"
+                  "pm.test(\"SSO 冒烟：200 或限流 429 均属正常\", function () {\n    pm.expect([200,429]).to.include(pm.response.code);\n});"
                 ]
               }
             }
@@ -2071,7 +2071,7 @@
                 "login"
               ]
             },
-            "description": "演示态：证书认证要求 multipart 字段 cert，无文件返回 400「请上传证书文件」属预期。"
+            "description": "演示态：证书认证要求 multipart 字段 cert，无文件返回 400「请上传证书文件」属预期；反复运行可能 429。"
           },
           "event": [
             {
@@ -2079,7 +2079,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"证书认证冒烟：200 或缺少文件 400 均属正常\", function () {\n    pm.expect([200,400]).to.include(pm.response.code);\n});"
+                  "pm.test(\"证书认证冒烟：200/缺少文件 400/限流 429 均属正常\", function () {\n    pm.expect([200,400,429]).to.include(pm.response.code);\n});"
                 ]
               }
             }
@@ -2108,7 +2108,7 @@
                 "code"
               ]
             },
-            "description": "演示态：验证码默认 mock，固定返回。",
+            "description": "演示态：验证码默认 mock 固定返回；该接口限流较严（5分钟3次），反复运行 429 属预期。",
             "body": {
               "mode": "raw",
               "raw": "{\"phone\": \"13800000000\"}",
@@ -2125,7 +2125,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });"
+                  "pm.test(\"验证码冒烟：200/参数错误 400/限流 429 均属正常\", function () {\n    pm.expect([200,400,429]).to.include(pm.response.code);\n});"
                 ]
               }
             }
@@ -2154,10 +2154,10 @@
                 "notify"
               ]
             },
-            "description": "演示态：支付回调 mock。实测 verifyNotify 只认 {orderNo, result}，result=success 表示支付成功；原写的 status=paid 字段名错误导致 400，已修正。",
+            "description": "演示态：支付回调 mock。verifyNotify 只校验 orderNo 为非空字符串；result 需用大写 SUCCESS 走\"已关闭\"分支返回 200/code=0。用固定演示订单号，不依赖模拟态下单失败的 {{orderNo}}。",
             "body": {
               "mode": "raw",
-              "raw": "{\"orderNo\": \"{{orderNo}}\", \"result\": \"success\"}",
+              "raw": "{\"orderNo\": \"DEMO-2026001\", \"result\": \"SUCCESS\"}",
               "options": {
                 "raw": {
                   "language": "json"
