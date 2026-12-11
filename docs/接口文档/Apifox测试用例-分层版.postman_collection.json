@@ -1,0 +1,1513 @@
+{
+  "info": {
+    "_postman_id": "d218964c-7362-5f3c-8625-ab7740e747ce",
+    "name": "景区导览AI数字人 - 接口测试用例（分层版 2026-12-11）",
+    "description": "按真实代码+实测生成的分层测试用例。\nP0 核心链路精测 / P1 业务主流程 / P2 管理CRUD抽样 / P3 演示态冒烟。\n使用方法：先在「环境变量」设 baseUrl=http://localhost:8000；运行 P0 的登录用例会自动把 token 存入环境变量，后续鉴权接口用 {{token}}。\n导入 Apifox：项目设置 → 数据管理 → 导入数据 → Postman → 选本文件。",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "P0 核心链路（精测：正常+异常+鉴权）",
+      "description": "答辩现场演示依赖的 12 类接口，每条覆盖正常、异常、鉴权。逐条精测。",
+      "item": [
+        {
+          "name": "01 登录 · 正常（提取token）",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/auth/login",
+            "description": "核心起点：管理员登录。后置脚本把 data.token 存入环境变量 token，供后续鉴权接口使用。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"username\": \"admin\", \"password\": \"admin123\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"登录成功并提取 token\", function () {\n    pm.response.to.have.status(200);\n    var j = pm.response.json();\n    pm.expect(j.code).to.eql(0);\n    pm.expect(j.data).to.have.property(\"token\");\n    pm.environment.set(\"token\", j.data.token);\n    console.log(\"token 已存入环境变量\");\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "01b 登录 · 异常（错误密码）",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/auth/login",
+            "description": "异常场景：密码错误。业务码应非 0（可能被限流返回 429）。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"username\": \"admin\", \"password\": \"wrong-pass\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"返回预期错误状态 [200,400,401,429]\", function () {\n    pm.expect([200,400,401,429]).to.include(pm.response.code);\n});",
+                  "pm.test(\"业务码非 0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.not.eql(0);\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "02 当前用户 · 鉴权（带token）",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/auth/me",
+            "description": "鉴权正例：带 {{token}} 访问，应返回当前用户信息。",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"业务 code=0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.eql(0);\n});",
+                  "pm.test(\"data 存在\", function () {\n    var j = pm.response.json();\n    pm.expect(j).to.have.property(\"data\");\n    pm.expect(j.data).to.not.be.null;\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "02b 当前用户 · 鉴权失败（无token）",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/auth/me",
+            "description": "鉴权反例：不带 token，应 401。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"返回预期错误状态 [401,403]\", function () {\n    pm.expect([401,403]).to.include(pm.response.code);\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "03 POI列表 · 正常",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/poi/list?limit=5",
+            "description": "核心列表：注意 data 是裸数组（不是旧文档的分页对象）。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"业务 code=0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.eql(0);\n});",
+                  "pm.test(\"data 为数组\", function () { pm.expect(pm.response.json().data).to.be.an(\"array\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "03b POI列表 · 异常（非法category）",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/poi/list?category=not-exist",
+            "description": "边界：非法分类应返回空数组或全部，不应 500。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"业务 code=0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.eql(0);\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "04 POI详情 · 正常",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/poi/2",
+            "description": "核心详情：用真实存在的 id=2（雷峰塔）。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"业务 code=0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.eql(0);\n});",
+                  "pm.test(\"data 存在\", function () {\n    var j = pm.response.json();\n    pm.expect(j).to.have.property(\"data\");\n    pm.expect(j.data).to.not.be.null;\n});",
+                  "pm.test(\"返回雷峰塔\", function () { pm.expect(pm.response.json().data.name).to.include(\"雷峰塔\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "04b POI详情 · 异常（不存在）",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/poi/999999",
+            "description": "异常：实测返回 code=40401，HTTP 404。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"返回预期错误状态 [404]\", function () {\n    pm.expect([404]).to.include(pm.response.code);\n});",
+                  "pm.test(\"业务码非 0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.not.eql(0);\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "04c POI详情 · 异常（ID非数字）",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/poi/abc",
+            "description": "异常：实测返回 code=40001，HTTP 400。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"返回预期错误状态 [400]\", function () {\n    pm.expect([400]).to.include(pm.response.code);\n});",
+                  "pm.test(\"业务码非 0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.not.eql(0);\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "05 首页聚合 · 正常",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/home/",
+            "description": "首页 banner/快捷入口聚合，前端首屏依赖。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"业务 code=0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.eql(0);\n});",
+                  "pm.test(\"data 存在\", function () {\n    var j = pm.response.json();\n    pm.expect(j).to.have.property(\"data\");\n    pm.expect(j.data).to.not.be.null;\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "06 高德导航 · 正常（真实外部调用）",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/navigation/route?origin=120.15,30.28&destination=120.13,30.25&mode=walking",
+            "description": "真实调用高德 API，返回路径与 polyline。答辩可现场演示。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"业务 code=0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.eql(0);\n});",
+                  "pm.test(\"data 存在\", function () {\n    var j = pm.response.json();\n    pm.expect(j).to.have.property(\"data\");\n    pm.expect(j.data).to.not.be.null;\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "06b 高德导航 · 异常（缺origin）",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/navigation/route?destination=120.13,30.25",
+            "description": "异常：实测返回 code=40001「缺少参数 origin」，HTTP 400。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"返回预期错误状态 [400]\", function () {\n    pm.expect([400]).to.include(pm.response.code);\n});",
+                  "pm.test(\"业务码非 0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.not.eql(0);\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "07 智能问答 · 正常（SSE流式）",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/chat/stream",
+            "description": "真实调用 DashScope。SSE 逐 token 输出，响应体含 data: 片段。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"message\": \"西湖有哪些景点\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"SSE 有流式输出\", function () {\n    pm.expect(pm.response.text()).to.not.be.empty;\n    pm.expect(pm.response.text()).to.include(\"data:\");\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "08 下单 · 正常",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/orders/",
+            "description": "用真实商品 id=6 下单。后置脚本提取 orderNo 供支付接口使用（演示态 mock 支付）。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"productId\": 6, \"quantity\": 1}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"业务 code=0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.eql(0);\n});",
+                  "pm.test(\"data 存在\", function () {\n    var j = pm.response.json();\n    pm.expect(j).to.have.property(\"data\");\n    pm.expect(j.data).to.not.be.null;\n});",
+                  "pm.test(\"提取订单号\", function () {\n    var j = pm.response.json();\n    if (j.data && j.data.orderNo) { pm.environment.set(\"orderNo\", j.data.orderNo); }\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "08b 下单 · 异常（缺productId）",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/orders/",
+            "description": "异常：缺少必填 productId，应返回参数错误。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"quantity\": 1}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"返回预期错误状态 [400,422,500]\", function () {\n    pm.expect([400,422,500]).to.include(pm.response.code);\n});",
+                  "pm.test(\"业务码非 0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.not.eql(0);\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "09 订单列表 · 正常",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/orders/",
+            "description": "订单列表，验证下单后数据可见。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"业务 code=0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.eql(0);\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "10 支付 · 正常（mock）",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/orders/{{orderNo}}/pay",
+            "description": "演示态：支付走 mock 提供方。依赖步骤08提取的 {{orderNo}}。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"payMethod\": \"wechat\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"业务 code=0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.eql(0);\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "11 埋点采集 · 正常",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/analytics/log",
+            "description": "埋点上报，做情感分析后入库。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"userId\": 1, \"message\": \"查看雷峰塔\", \"scenicSpot\": \"雷峰塔\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"业务 code=0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.eql(0);\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "11b 埋点采集 · 异常（缺userId）",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/analytics/log",
+            "description": "异常：实测缺 userId 返回业务码 40001（INVALID_PARAM），不是旧文档写的 10001。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"message\": \"测试\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"返回预期错误状态 [400]\", function () {\n    pm.expect([400]).to.include(pm.response.code);\n});",
+                  "pm.test(\"业务码非 0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.not.eql(0);\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "12 统计数据 · 正常",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/analytics/stats",
+            "description": "数据大屏统计接口。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"业务 code=0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.eql(0);\n});",
+                  "pm.test(\"data 存在\", function () {\n    var j = pm.response.json();\n    pm.expect(j).to.have.property(\"data\");\n    pm.expect(j.data).to.not.be.null;\n});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "P1 业务主流程（覆盖成功路径）",
+      "description": "主要业务接口，覆盖成功路径与关键入参。每个接口一条正常用例即可。",
+      "item": [
+        {
+          "name": "POI全量列表",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/poi/?all=true",
+            "description": "绕过 limit 的全量列表。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"业务 code=0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.eql(0);\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "路线列表",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/routes/",
+            "description": "路线列表，data 为数组。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"业务 code=0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.eql(0);\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "路线详情",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/routes/1",
+            "description": "真实路线 id=1（西湖十景经典线）。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"业务 code=0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.eql(0);\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "新建路线",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/routes/",
+            "description": "写操作，验证创建成功。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"name\": \"测试用例路线\", \"theme\": \"test\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"业务 code=0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.eql(0);\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "商品列表",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/products/",
+            "description": "商品列表。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"业务 code=0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.eql(0);\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "商品详情",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/products/6",
+            "description": "真实商品 id=6。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"业务 code=0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.eql(0);\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "首页商品推荐",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/home/products?category=all",
+            "description": "首页商品推荐。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"业务 code=0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.eql(0);\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "内容详情",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/content/notice",
+            "description": "按类型取内容（notice/announcement 等）。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"业务 code=0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.eql(0);\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "客服用户列表",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/cs/users",
+            "description": "客服工作台用户列表。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"业务 code=0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.eql(0);\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "活跃时段分析",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/analytics/behaviors/active-hours",
+            "description": "行为分析：活跃时段。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"业务 code=0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.eql(0);\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "热门POI分析",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/analytics/behaviors/hot-pois",
+            "description": "行为分析：热门 POI。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"业务 code=0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.eql(0);\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "用户画像",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/analytics/users/profile?userId=1&days=7",
+            "description": "用户画像查询。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"业务 code=0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.eql(0);\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "相关景点推荐",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/analytics/recommend/related-pois?poiId=2&limit=5",
+            "description": "基于 POI 的相关推荐。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"业务 code=0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.eql(0);\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "行为路径",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/analytics/behaviors/path?limit=10",
+            "description": "按 traceId 串联的行为路径。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"业务 code=0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.eql(0);\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "敏感操作审计",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/analytics/audit/sensitive-ops?limit=10",
+            "description": "审计日志查询。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"业务 code=0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.eql(0);\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "注册 · 正常",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/auth/register",
+            "description": "注册新用户。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"username\": \"testuser01\", \"password\": \"test123\", \"nickname\": \"测试用户\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"业务 code=0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.eql(0);\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "检查用户名",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/auth/check-username/admin",
+            "description": "用户名占用检查。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"业务 code=0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.eql(0);\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "验证码",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/auth/captcha",
+            "description": "图形验证码（演示态）。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"业务 code=0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.eql(0);\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "认证通道列表",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/auth/providers",
+            "description": "列出支持的认证方式。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"业务 code=0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.eql(0);\n});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "P2 管理与CRUD（抽样验证）",
+      "description": "admin/logs/user 有管理员守卫；kb/poi 写操作实测公开。每模块抽 2-3 条验证鉴权与增删改。",
+      "item": [
+        {
+          "name": "内容列表 · 鉴权失败",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/admin/content/?type=notice",
+            "description": "admin/* 有模块级守卫，无 token 应 401。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"返回预期错误状态 [401,403]\", function () {\n    pm.expect([401,403]).to.include(pm.response.code);\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "内容列表 · 带token",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/admin/content/?type=notice",
+            "description": "管理员内容列表，验证 admin JWT 生效。",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"业务 code=0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.eql(0);\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "新建内容 · 带token",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/admin/content/",
+            "description": "管理端新建，验证写操作鉴权。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"type\": \"notice\", \"title\": \"测试公告\", \"content\": \"接口测试用例\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"业务 code=0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.eql(0);\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "用户列表 · 带token",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/admin/users/",
+            "description": "管理员用户列表。",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"业务 code=0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.eql(0);\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "操作日志 · 带token",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/logs/operation",
+            "description": "日志查询，模块级守卫需管理员 JWT。",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"业务 code=0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.eql(0);\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "错误日志 · 带token",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/logs/error",
+            "description": "错误日志查询。",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"业务 code=0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.eql(0);\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "知识库文档列表",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/kb/documents",
+            "description": "注意：kb/* 实测无鉴权（文档声称要管理员 JWT，实际裸奔）。如实记录。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "知识库检索",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/kb/search",
+            "description": "知识库语义检索。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"query\": \"西湖\", \"topK\": 3}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POI更新 · 公开写操作",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/poi/2",
+            "description": "注意：poi/* 的 CRUD 实测无鉴权，任何人都可改。如实记录，不粉饰。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"name\": \"雷峰塔\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"业务 code=0\", function () {\n    var j = pm.response.json();\n    pm.expect(j.code).to.eql(0);\n});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "P3 演示态与依赖外部（冒烟）",
+      "description": "mock 接口只冒烟不 500；ES 搜索依赖外部服务当前不可用，不写断言。",
+      "item": [
+        {
+          "name": "ASR 语音识别 · 冒烟",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/asr-tts/asr",
+            "description": "演示态：ASR_PROVIDER=mock，只冒烟不 500，不写内容断言。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"audio\": \"dummy\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TTS 流式 · 冒烟",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/asr-tts/tts/stream?text=欢迎来到西湖",
+            "description": "演示态：TTS_PROVIDER=mock。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "微信扫码登录 · 冒烟",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/auth/wechat/qr",
+            "description": "演示态：微信扫码走 mock 流程。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SSO 模拟登录 · 冒烟",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/auth/sso/mock-login",
+            "description": "演示态：SSO 走 mock 票据。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "证书认证 · 冒烟",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/auth/cert/login",
+            "description": "演示态：证书认证走 mock。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "手机验证码 · 冒烟",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/auth/phone/code",
+            "description": "演示态：验证码默认 mock，固定返回。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"phone\": \"13800000000\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "支付回调通知 · 冒烟",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/payments/mock/notify",
+            "description": "演示态：支付回调 mock。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"orderNo\": \"{{orderNo}}\", \"status\": \"paid\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"状态码 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "ES搜索 · 依赖外部（当前不可用）",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/search/suggest?q=西湖",
+            "description": "依赖 Elasticsearch，ES 未启动时实测 500。未写断言，标注为依赖外部服务，不纳入必过用例。"
+          }
+        },
+        {
+          "name": "健康检查",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/health",
+            "description": "例外：返回 {status,message}，无 code/data 包络。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"健康检查 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8000"
+    },
+    {
+      "key": "token",
+      "value": ""
+    },
+    {
+      "key": "orderNo",
+      "value": ""
+    }
+  ]
+}
