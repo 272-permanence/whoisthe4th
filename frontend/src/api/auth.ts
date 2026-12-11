@@ -15,7 +15,7 @@ export interface ApiResult<T> {
 export interface LoginUser {
   id: number;
   username: string;
-  role: 'admin' | 'user';
+  role: 'admin' | 'operator' | 'user';
   nickname: string | null;
   status?: 'active' | 'disabled';
 }
@@ -90,6 +90,16 @@ export async function registerApi(
     throw new Error(payload.message || `HTTP ${res.status}`);
   }
   return payload.data;
+}
+
+/** 实时查重用户名（注册体验优化，nickname 不参与唯一性） */
+export async function checkUsernameApi(username: string): Promise<boolean> {
+  const res = await fetch(`${AUTH_BASE}/check-username/${encodeURIComponent(username)}`);
+  const payload = (await res.json()) as ApiResult<{ exists: boolean }>;
+  if (!res.ok || payload.code !== 0) {
+    throw new Error(payload.message || `HTTP ${res.status}`);
+  }
+  return payload.data.exists;
 }
 
 /** 获取当前登录用户信息 */
@@ -276,9 +286,16 @@ export function mockWechatConfirmApi(sceneId: string): Promise<{ status: string 
   return postJson<{ status: string }>(`/wechat/qr/${encodeURIComponent(sceneId)}/mock-confirm`);
 }
 
-/** 模拟统一认证回调，直接换取登录态 */
+/** 模拟统一认证回调，直接换取登录态（兼容旧代码） */
 export async function ssoMockLoginApi(ticket?: string): Promise<LoginResult> {
   const data = await postJson<LoginResult>('/sso/mock-login', { ticket });
+  persistLogin(data);
+  return data;
+}
+
+/** 真实 SSO 票据消费：SSO 平台 302 回调带 ticket → 前端拿 ticket 调这个换 JWT */
+export async function ssoConsumeApi(ticket: string): Promise<LoginResult> {
+  const data = await postJson<LoginResult>('/sso/consume', { ticket });
   persistLogin(data);
   return data;
 }

@@ -1,6 +1,7 @@
 ﻿<script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
+import QRCode from 'qrcode';
 import {
   loginApi,
   registerApi,
@@ -16,13 +17,16 @@ import {
   mockWechatConfirmApi,
   ssoMockLoginApi,
   certLoginApi,
+  checkUsernameApi,
   type LoginResult,
   type ProviderStatus,
   type WechatQrStatus
 } from '../api/auth';
+import { useUserStore } from '../stores/user';
 
 const router = useRouter();
 const route = useRoute();
+const userStore = useUserStore();
 
 /** 登录方式：账号密码 / 邮箱验证码 / 手机号验证码 / 微信扫码 / 统一认证 / 数字证书 */
 type LoginMethod = 'password' | 'email' | 'phone' | 'wechat' | 'sso' | 'cert';
@@ -40,6 +44,37 @@ const method = ref<LoginMethod>('password');
 const loading = ref(false);
 const errorMsg = ref('');
 const successMsg = ref('');
+
+// 密码显隐切换（小眼睛）
+const showPassword = ref(false);
+function togglePassword() {
+  showPassword.value = !showPassword.value;
+}
+
+// 注册实时查重（debounce）
+const usernameStatus = ref<'idle' | 'checking' | 'available' | 'taken' | 'invalid'>('idle');
+let checkTimer: ReturnType<typeof setTimeout> | null = null;
+function onUsernameInput() {
+  if (mode.value !== 'register') {
+    usernameStatus.value = 'idle';
+    return;
+  }
+  const v = username.value.trim();
+  if (!v || v.length < 2) {
+    usernameStatus.value = 'idle';
+    return;
+  }
+  if (checkTimer) clearTimeout(checkTimer);
+  usernameStatus.value = 'checking';
+  checkTimer = setTimeout(async () => {
+    try {
+      const exists = await checkUsernameApi(v);
+      usernameStatus.value = exists ? 'taken' : 'available';
+    } catch {
+      usernameStatus.value = 'idle';
+    }
+  }, 350);
+}
 
 /** 各通道模式（用于展示「演示模式」标识） */
 const providers = ref<ProviderStatus | null>(null);
@@ -114,6 +149,11 @@ async function handleSubmit() {
   loading.value = true;
   try {
     if (mode.value === 'register') {
+      if (usernameStatus.value === 'taken') {
+        errorMsg.value = '该用户名已被占用，请换一个';
+        loading.value = false;
+        return;
+      }
       await registerApi(
         username.value.trim(),
         password.value,
@@ -266,9 +306,11 @@ async function handlePhoneLogin() {
   }
 }
 
-// ========================== 微信扫码（模拟） ==========================
+// ========================== 微信扫码（演示：真机扫 / 按钮模拟 双通道） ==========================
 
 const qrScene = ref('');
+const qrUrl = ref('');           // 后端返回的真实 URL，用于生成可扫二维码
+const qrSvgHtml = ref('');       // qrcode 库生成的真实 SVG
 const qrStatus = ref<WechatQrStatus>('pending');
 const qrExpiresIn = ref(0);
 let qrTimer: ReturnType<typeof setInterval> | null = null;
@@ -282,53 +324,24 @@ const qrStatusText = computed(() => {
   return `请使用微信扫一扫（${qrExpiresIn.value}s 后失效）`;
 });
 
-const qrSvg = computed(() => buildQrSvg(qrScene.value || 'mock-qr'));
-
-function buildQrSvg(seedText: string): string {
-  const N = 21;
-  const cell = 8;
-  const pad = 4;
-  const total = N * cell + pad * 2;
-  let seed = 0;
-  for (const ch of seedText) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
-  const rand = () => {
-    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
-    return seed / 0x7fffffff;
-  };
-  const inFinder = (x: number, y: number) => {
-    const box = (ox: number, oy: number) => x >= ox && x < ox + 7 && y >= oy && y < oy + 7;
-    return box(0, 0) || box(N - 7, 0) || box(0, N - 7);
-  };
-  const rect = (x: number, y: number, w: number, h: number, fill: string) =>
-    `<rect x="${pad + x * cell}" y="${pad + y * cell}" width="${w * cell}" height="${h * cell}" fill="${fill}"/>`;
-  let body = '';
-  for (let y = 0; y < N; y++) {
-    for (let x = 0; x < N; x++) {
-      if (inFinder(x, y)) continue;
-      if (rand() < 0.45) body += rect(x, y, 1, 1, '#1a2420');
-    }
-  }
-  const finder = (ox: number, oy: number) =>
-    rect(ox, oy, 7, 7, '#1a2420') + rect(ox + 1, oy + 1, 5, 5, '#ffffff') + rect(ox + 2, oy + 2, 3, 3, '#1a2420');
-  return (
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${total} ${total}" width="100%" height="100%">` +
-    `<rect width="${total}" height="${total}" fill="#ffffff"/>` +
-    body +
-    finder(0, 0) +
-    finder(N - 7, 0) +
-    finder(0, N - 7) +
-    '</svg>'
-  );
-}
-
 async function initWechatQr() {
   stopQrPolling();
   errorMsg.value = '';
   try {
     const data = await createWechatQrApi();
     qrScene.value = data.sceneId;
+    qrUrl.value = data.qrText;
     qrStatus.value = 'pending';
     qrExpiresIn.value = data.expiresIn;
+
+    // 用 qrcode 库生成真实可扫的 SVG
+    qrSvgHtml.value = await QRCode.toString(data.qrText, {
+      type: 'svg',
+      margin: 1,
+      width: 200,
+      color: { dark: '#1a2420', light: '#ffffff' }
+    });
+
     qrTimer = setInterval(pollQrStatus, 1500);
     qrTicker = setInterval(() => {
       if (qrExpiresIn.value > 0) qrExpiresIn.value -= 1;
@@ -447,10 +460,24 @@ async function handleCertLogin() {
 // ========================== 通用 ==========================
 
 function afterLogin(result: LoginResult) {
+  // 同步真实登录态到全局 store，否则 /dashboard 路由守卫读不到 token
+  userStore.setToken(result.token);
+  // 保留后端返回的真实 role（admin / operator / user → visitor），不要降级
+  const rawRole = result.user.role;
+  const backendRole: 'admin' | 'operator' | 'visitor' =
+    rawRole === 'admin' || rawRole === 'operator' ? rawRole : 'visitor';
+  userStore.setUserInfo({
+    id: String(result.user.id),
+    username: result.user.username,
+    displayName: result.user.nickname ?? result.user.username,
+    role: backendRole,
+  });
+
   const redirect = route.query.redirect as string | undefined;
   if (redirect) {
     router.replace(redirect);
-  } else if (result.user.role === 'admin') {
+  } else if (backendRole === 'admin' || backendRole === 'operator') {
+    // operator（运营/客服）也进后台，参与客服回复
     router.replace('/admin');
   } else {
     router.replace('/');
@@ -540,12 +567,58 @@ onUnmounted(() => {
         <form v-if="method === 'password'" @submit.prevent="handleSubmit" class="login-form">
           <div class="form-row">
             <label class="label" for="login-username">用户名</label>
-            <input id="login-username" v-model="username" class="input" type="text" placeholder="admin" autocomplete="username" />
+            <div class="input-wrap">
+              <input
+                id="login-username"
+                v-model="username"
+                class="input"
+                type="text"
+                placeholder="admin"
+                autocomplete="username"
+                @input="onUsernameInput"
+              />
+              <!-- 注册时实时查重状态 -->
+              <span
+                v-if="mode === 'register' && usernameStatus !== 'idle'"
+                class="field-hint"
+                :class="`field-hint--${usernameStatus}`"
+              >
+                <template v-if="usernameStatus === 'checking'">检查中…</template>
+                <template v-else-if="usernameStatus === 'available'">✓ 可以使用</template>
+                <template v-else-if="usernameStatus === 'taken'">✗ 已被占用</template>
+              </span>
+            </div>
           </div>
 
           <div class="form-row">
             <label class="label" for="login-password">密码</label>
-            <input id="login-password" v-model="password" class="input" type="password" placeholder="至少 6 位" autocomplete="current-password" />
+            <div class="input-wrap">
+              <input
+                id="login-password"
+                v-model="password"
+                class="input input--with-action"
+                :type="showPassword ? 'text' : 'password'"
+                placeholder="至少 6 位"
+                :autocomplete="mode === 'login' ? 'current-password' : 'new-password'"
+              />
+              <button
+                type="button"
+                class="input-action"
+                :aria-label="showPassword ? '隐藏密码' : '显示密码'"
+                @click="togglePassword"
+              >
+                <svg v-if="showPassword" class="eye-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+                <svg v-else class="eye-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a18.5 18.5 0 0 1 3.17-4.19" />
+                  <path d="M9.9 4.24A10.94 10.94 0 0 1 12 4c6.5 0 10 7 10 7a18.5 18.5 0 0 1-2.16 3.19" />
+                  <path d="M14.12 14.12A3 3 0 1 1 9.88 9.88" />
+                  <line x1="1" y1="1" x2="23" y2="23" />
+                </svg>
+              </button>
+            </div>
           </div>
 
           <div class="form-row" v-if="mode === 'register'">
@@ -697,7 +770,7 @@ onUnmounted(() => {
         <!-- 4. 微信扫码 -->
         <div v-else-if="method === 'wechat'" class="wechat-panel">
           <div class="qr-box">
-            <div class="qr-img" v-html="qrSvg"></div>
+            <div class="qr-img" v-html="qrSvgHtml"></div>
             <div v-if="qrStatus === 'scanned'" class="qr-mask">
               <span>已扫码<br />请在手机端确认</span>
             </div>
@@ -709,6 +782,8 @@ onUnmounted(() => {
           <p class="qr-status">{{ qrStatusText }}</p>
 
           <p v-if="errorMsg" class="error-bar form-error">{{ errorMsg }}</p>
+
+          <p class="hint">用手机微信扫一扫二维码登录。如果 localhost 手机扫不到，可以用下方按钮模拟</p>
 
           <div class="demo-actions">
             <button
@@ -728,8 +803,6 @@ onUnmounted(() => {
               模拟手机确认
             </button>
           </div>
-
-          <p class="hint">演示模式：无需真实微信，用上方按钮模拟手机端操作</p>
         </div>
 
         <!-- 4. 统一身份认证 -->
@@ -1017,6 +1090,69 @@ onUnmounted(() => {
 .form-error {
   margin: 0 0 var(--space-4);
 }
+
+/* 带操作按钮/状态提示的输入框容器 */
+.input-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+.input--with-action {
+  padding-right: 42px;
+}
+.input-action {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 36px;
+  height: 36px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text-2);
+  font-size: 18px;
+  border-radius: 6px;
+  transition: background 0.15s;
+}
+.input-action:hover {
+  background: var(--color-bg);
+  color: var(--color-text);
+}
+.eye-svg {
+  width: 20px;
+  height: 20px;
+  display: block;
+  flex-shrink: 0;
+}
+
+/* 注册实时查重状态提示 */
+.field-hint {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 12px;
+  white-space: nowrap;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--color-bg);
+}
+.field-hint--checking {
+  color: var(--color-text-2);
+}
+.field-hint--available {
+  color: #059669;
+  background: rgba(5, 150, 105, 0.08);
+}
+.field-hint--taken {
+  color: #dc2626;
+  background: rgba(220, 38, 38, 0.08);
+}
+/* password input 有小眼睛时，username input 的状态提示位置不变（absolute 按各自 input-wrap 定位） */
 
 .captcha-row,
 .code-row {

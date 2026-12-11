@@ -1,0 +1,42 @@
+# 项目数据库：MySQL 8（团队统一用 Docker，不依赖各人本机安装的 MySQL）
+#
+# 常用命令：
+#   docker compose -f docker-compose.mysql.yml up -d        首次启动会自动建库并导入 backend/sql
+#   docker compose -f docker-compose.mysql.yml down         停止容器（数据保留在 ./mysql-data）
+#   docker compose -f docker-compose.mysql.yml down -v      停止并删除容器内数据卷
+#   清空重来：先 down，再删除 ./mysql-data 目录，最后重新 up
+#
+# 端口/账号与后端默认配置一致：127.0.0.1:3306 / root / 空密码 / 库 scenic_ai
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: scenic-mysql
+    restart: unless-stopped
+    ports:
+      - "3306:3306"
+    environment:
+      MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+      MYSQL_DATABASE: scenic_ai
+      TZ: Asia/Shanghai
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+    volumes:
+      - ./mysql-data:/var/lib/mysql
+      # 按团队约定顺序初始化；01_schema_mysql55.sql 是旧版兼容脚本，故意不挂载
+      - ./backend/sql/01_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ./backend/sql/02_poi_route_seed.sql:/docker-entrypoint-initdb.d/02_poi_route_seed.sql:ro
+      - ./backend/sql/02_schema_lost_found.sql:/docker-entrypoint-initdb.d/02_schema_lost_found.sql:ro
+      - ./backend/sql/03_log_schema.sql:/docker-entrypoint-initdb.d/03_log_schema.sql:ro
+      - ./backend/sql/03_seed_home_guide.sql:/docker-entrypoint-initdb.d/03_seed_home_guide.sql:ro
+      - ./backend/sql/04_product_like.sql:/docker-entrypoint-initdb.d/04_product_like.sql:ro
+      - ./backend/sql/rbac.sql:/docker-entrypoint-initdb.d/rbac.sql:ro
+      # 统一演示数据（06 幂等商品基准、07 失物招领快照）与账号库迁移脚本（08 幂等补列/建表）
+      - ./backend/sql/06_product_mysql_seed.sql:/docker-entrypoint-initdb.d/06_product_mysql_seed.sql:ro
+      - ./backend/sql/07_lost_found_snapshot.sql:/docker-entrypoint-initdb.d/07_lost_found_snapshot.sql:ro
+      - ./backend/sql/08_auth_to_mysql.sql:/docker-entrypoint-initdb.d/08_auth_to_mysql.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-u", "root"]
+      interval: 5s
+      timeout: 3s
+      retries: 20

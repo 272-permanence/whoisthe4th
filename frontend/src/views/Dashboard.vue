@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿﻿<script setup lang="ts">
 /**
  * @file 数据运营大屏
  * @author 第八组
@@ -7,9 +7,16 @@
  */
 import { ref, onMounted, onBeforeUnmount, shallowRef, nextTick } from 'vue';
 import { useRouter } from 'vue-router';
-import * as echarts from 'echarts';
+// ECharts 按需引入：只注册大屏实际用到的图表与组件，避免整包 1.1 MB 打进产物
+import * as echarts from 'echarts/core';
+import type { EChartsType } from 'echarts/core';
+import { BarChart, LineChart, PieChart } from 'echarts/charts';
+import { GridComponent, TooltipComponent, LegendComponent, TitleComponent } from 'echarts/components';
+import { CanvasRenderer } from 'echarts/renderers';
 import { getStats, connectStatsStream, type AnalyticsStats } from '../api/analytics';
 import { apiFetch } from '../common/apiClient';
+
+echarts.use([BarChart, LineChart, PieChart, GridComponent, TooltipComponent, LegendComponent, TitleComponent, CanvasRenderer]);
 
 const router = useRouter();
 
@@ -19,9 +26,9 @@ function goBack(): void {
 }
 
 // ==================== 日志审计相关 ====================
-const activeTab = ref<'stats' | 'audit'>('stats');
+const activeTab = ref<'stats' | 'audit' | 'profile'>('stats');
 
-const hotPoisChart = shallowRef<echarts.ECharts | null>(null);
+const hotPoisChart = shallowRef<EChartsType | null>(null);
 const hotPois = ref<{ poiId: number; name: string; visitCount: number }[]>([]);
 
 const abnormalLogins = ref<{ ip: string; failCount: number; firstFail: string; lastFail: string }[]>([]);
@@ -119,6 +126,198 @@ async function switchToAudit() {
   }
 }
 
+// ==================== 用户画像相关 ====================
+interface ProfileUser {
+  userId: number;
+  username?: string | null;
+  eventCount: number;
+  lastActive: string;
+}
+
+interface UserProfile {
+  userId: number;
+  days: number;
+  totalEvents: number;
+  clickCount: number;
+  likeCount: number;
+  favoriteCount: number;
+  shareCount: number;
+  dwellCount: number;
+  purchaseCount: number;
+  totalPurchaseAmount: number;
+  avgDwellSeconds: number;
+  lastActiveAt: string | null;
+  activeHours: number[];
+  topTargets: { resourceType: string; resourceId: string; name: string; count: number }[];
+  categoryPreferences: { category: string; count: number }[];
+  tags: { label: string; weight: number }[];
+  recentEvents: { action: string; resourceType: string; resourceId: string; pagePath: string; createdAt: string }[];
+  realtime?: {
+    available: boolean;
+    windowMinutes?: number;
+    eventCount?: number;
+    clickCount?: number;
+    likeCount?: number;
+    favoriteCount?: number;
+    shareCount?: number;
+    dwellCount?: number;
+    purchaseCount?: number;
+    totalPurchaseAmount?: number;
+    avgDwellSeconds?: number;
+    topCategory?: string | null;
+    updatedAt?: string;
+  };
+  updatedAt: string;
+}
+
+const profileUsers = ref<ProfileUser[]>([]);
+const selectedUserId = ref<number>(readInitialUserId());
+const profile = ref<UserProfile | null>(null);
+const profileLoading = ref(false);
+const profileError = ref('');
+const profileActionChart = shallowRef<EChartsType | null>(null);
+const profileHourChart = shallowRef<EChartsType | null>(null);
+
+/** 默认选中当前登录用户，读不到时回落到 1 */
+function readInitialUserId(): number {
+  try {
+    const raw = localStorage.getItem('whoisthe4th_user') || localStorage.getItem('user');
+    const parsed = raw ? (JSON.parse(raw) as { id?: unknown }) : null;
+    const id = Number(parsed?.id);
+    if (Number.isFinite(id) && id >= 0) return id;
+  } catch {
+    // 解析失败使用默认值
+  }
+  return 1;
+}
+
+/** 加载有埋点数据的用户列表 */
+async function loadProfileUsers(): Promise<void> {
+  try {
+    const data = await apiFetch<ProfileUser[]>('/users', { apiPrefix: '/api/v1/analytics' });
+    profileUsers.value = data;
+    if (data.length > 0 && !data.some(u => u.userId === selectedUserId.value)) {
+      selectedUserId.value = data[0].userId;
+    }
+  } catch (e) {
+    console.error('[Profile] 用户列表加载失败', e);
+  }
+}
+
+/** 加载单个用户的行为画像 */
+async function loadProfile(): Promise<void> {
+  profileLoading.value = true;
+  profileError.value = '';
+  try {
+    profile.value = await apiFetch<UserProfile>(
+      `/users/profile?userId=${selectedUserId.value}&days=7`,
+      { apiPrefix: '/api/v1/analytics' }
+    );
+    await nextTick();
+    renderProfileCharts();
+  } catch (e) {
+    profileError.value = e instanceof Error ? e.message : '画像加载失败';
+  } finally {
+    profileLoading.value = false;
+  }
+}
+
+/** 渲染画像的两张图：行为分布 + 活跃时段 */
+function renderProfileCharts(): void {
+  const data = profile.value;
+  if (!data) return;
+
+  const actionEl = document.getElementById('profile-action-chart');
+  if (actionEl) {
+    // v-if 切走再切回会重建 DOM，旧实例必须丢弃
+    if (!profileActionChart.value || profileActionChart.value.getDom() !== actionEl) {
+      profileActionChart.value?.dispose();
+      profileActionChart.value = echarts.init(actionEl);
+    }
+    profileActionChart.value.setOption({
+      title: { text: '行为分布', left: 'center', textStyle: { color: '#fff', fontSize: 16 } },
+      tooltip: { trigger: 'axis' },
+      grid: { left: '3%', right: '4%', bottom: '3%', containLabel: true },
+      xAxis: { type: 'category', data: ['点击', '点赞', '收藏', '分享', '停留', '购买'], axisLabel: { color: '#ccc' } },
+      yAxis: { type: 'value', axisLabel: { color: '#ccc' }, minInterval: 1 },
+      series: [{
+        type: 'bar',
+        barWidth: '46%',
+        data: [
+          { value: data.clickCount, itemStyle: { color: '#4fc3f7' } },
+          { value: data.likeCount, itemStyle: { color: '#ff9c6e' } },
+          { value: data.favoriteCount, itemStyle: { color: '#faad14' } },
+          { value: data.shareCount, itemStyle: { color: '#36cfc9' } },
+          { value: data.dwellCount, itemStyle: { color: '#b37feb' } },
+          { value: data.purchaseCount, itemStyle: { color: '#ef5350' } },
+        ],
+      }],
+    });
+  }
+
+  const hourEl = document.getElementById('profile-hour-chart');
+  if (hourEl) {
+    if (!profileHourChart.value || profileHourChart.value.getDom() !== hourEl) {
+      profileHourChart.value?.dispose();
+      profileHourChart.value = echarts.init(hourEl);
+    }
+    profileHourChart.value.setOption({
+      title: { text: '活跃时段分布', left: 'center', textStyle: { color: '#fff', fontSize: 16 } },
+      tooltip: { trigger: 'axis' },
+      grid: { left: '3%', right: '4%', bottom: '3%', containLabel: true },
+      xAxis: {
+        type: 'category',
+        data: Array.from({ length: 24 }, (_, i) => `${i}时`),
+        axisLabel: { color: '#ccc', interval: 2 },
+      },
+      yAxis: { type: 'value', axisLabel: { color: '#ccc' }, minInterval: 1 },
+      series: [{
+        type: 'line',
+        smooth: true,
+        data: data.activeHours,
+        areaStyle: { color: 'rgba(79, 195, 247, 0.2)' },
+        lineStyle: { color: '#4fc3f7', width: 2 },
+        itemStyle: { color: '#4fc3f7' },
+      }],
+    });
+  }
+}
+
+/** 切换到用户画像 tab */
+async function switchToProfile(): Promise<void> {
+  activeTab.value = 'profile';
+  await nextTick();
+  await loadProfileUsers();
+  await loadProfile();
+}
+
+/** 点击用户 chip 切换画像对象 */
+function selectProfileUser(userId: number): void {
+  if (selectedUserId.value === userId) return;
+  selectedUserId.value = userId;
+  void loadProfile();
+}
+
+/** 行为类型中文名 */
+function actionLabel(action: string): string {
+  const map: Record<string, string> = {
+    click: '点击',
+    like: '点赞',
+    favorite: '收藏',
+    share: '分享',
+    dwell: '停留',
+    purchase: '购买',
+  };
+  return map[action] ?? action;
+}
+
+/** 时间格式化 */
+function formatTime(value: string | null): string {
+  if (!value) return '-';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString('zh-CN', { hour12: false });
+}
+
 const totalVisits = ref(0);
 const todayVisits = ref(0);
 const updatedAt = ref('');
@@ -131,11 +330,11 @@ const lfResolvedCount = ref(0);
 const lfLostCount = ref(0);
 const lfFoundCount = ref(0);
 
-const sentimentChart = shallowRef<echarts.ECharts | null>(null);
-const hotChart = shallowRef<echarts.ECharts | null>(null);
-const trendChart = shallowRef<echarts.ECharts | null>(null);
-const lfStatusChart = shallowRef<echarts.ECharts | null>(null);
-const lfCategoryChart = shallowRef<echarts.ECharts | null>(null);
+const sentimentChart = shallowRef<EChartsType | null>(null);
+const hotChart = shallowRef<EChartsType | null>(null);
+const trendChart = shallowRef<EChartsType | null>(null);
+const lfStatusChart = shallowRef<EChartsType | null>(null);
+const lfCategoryChart = shallowRef<EChartsType | null>(null);
 
 let closeStream: (() => void) | null = null;
 
@@ -158,6 +357,8 @@ onBeforeUnmount(() => {
   lfStatusChart.value?.dispose();
   lfCategoryChart.value?.dispose();
   hotPoisChart.value?.dispose();
+  profileActionChart.value?.dispose();
+  profileHourChart.value?.dispose();
 });
 
 /**
@@ -332,6 +533,8 @@ function resizeCharts() {
   lfStatusChart.value?.resize();
   lfCategoryChart.value?.resize();
   hotPoisChart.value?.resize();
+  profileActionChart.value?.resize();
+  profileHourChart.value?.resize();
 }
 </script>
 
@@ -361,6 +564,11 @@ function resizeCharts() {
         :class="{ active: activeTab === 'audit' }"
         @click="switchToAudit"
       >日志审计</button>
+      <button
+        class="tab-btn"
+        :class="{ active: activeTab === 'profile' }"
+        @click="switchToProfile"
+      >用户画像</button>
     </nav>
 
     <!-- 数据运营 Tab -->
@@ -473,6 +681,143 @@ function resizeCharts() {
             </div>
           </div>
         </div>
+      </div>
+    </section>
+    </template>
+
+    <!-- 用户画像 Tab -->
+    <template v-if="activeTab === 'profile'">
+    <section class="profile-toolbar">
+      <div class="user-chips">
+        <span class="profile-hint">选择用户：</span>
+        <button
+          v-for="user in profileUsers"
+          :key="user.userId"
+          class="user-chip"
+          :class="{ active: selectedUserId === user.userId }"
+          @click="selectProfileUser(user.userId)"
+        >
+          {{ user.username || `用户 #${user.userId}` }}<em>{{ user.eventCount }}</em>
+        </button>
+        <span v-if="profileUsers.length === 0" class="profile-hint">
+          暂无埋点数据，请先在移动端点几个景点、点赞或收藏
+        </span>
+      </div>
+      <button class="trace-btn" :disabled="profileLoading" @click="loadProfile">
+        {{ profileLoading ? '加载中...' : '刷新画像' }}
+      </button>
+    </section>
+
+    <p v-if="profileError" class="empty-tip">{{ profileError }}</p>
+
+    <section v-if="profile?.realtime?.available" class="realtime-strip">
+      <span class="rt-badge">实时</span>
+      <span class="rt-title">最近 {{ profile.realtime.windowMinutes }} 分钟</span>
+      <span>事件 <b>{{ profile.realtime.eventCount }}</b></span>
+      <span>点赞 <b>{{ profile.realtime.likeCount }}</b></span>
+      <span>收藏 <b>{{ profile.realtime.favoriteCount }}</b></span>
+      <span>分享 <b>{{ profile.realtime.shareCount }}</b></span>
+      <span>购买 <b>{{ profile.realtime.purchaseCount }}</b></span>
+      <span v-if="profile.realtime.totalPurchaseAmount">消费 <b>¥{{ profile.realtime.totalPurchaseAmount }}</b></span>
+      <span>停留均值 <b>{{ profile.realtime.avgDwellSeconds }}s</b></span>
+      <span v-if="profile.realtime.topCategory">偏好 <b>{{ profile.realtime.topCategory }}</b></span>
+    </section>
+    <p v-else-if="profile" class="profile-hint rt-empty">
+      实时特征由后台定时任务每 10 秒刷新，稍后点“刷新画像”查看
+    </p>
+
+    <section v-if="profile" class="stat-cards profile-cards">
+      <div class="card">
+        <div class="card-label">行为总数</div>
+        <div class="card-value">{{ profile.totalEvents }}</div>
+        <div class="card-sub">近 {{ profile.days }} 天</div>
+      </div>
+      <div class="card">
+        <div class="card-label">点击</div>
+        <div class="card-value">{{ profile.clickCount }}</div>
+      </div>
+      <div class="card">
+        <div class="card-label">点赞</div>
+        <div class="card-value">{{ profile.likeCount }}</div>
+      </div>
+      <div class="card">
+        <div class="card-label">收藏</div>
+        <div class="card-value">{{ profile.favoriteCount }}</div>
+      </div>
+      <div class="card">
+        <div class="card-label">分享</div>
+        <div class="card-value">{{ profile.shareCount }}</div>
+      </div>
+      <div class="card">
+        <div class="card-label">购买</div>
+        <div class="card-value">{{ profile.purchaseCount }}</div>
+        <div v-if="profile.totalPurchaseAmount > 0" class="card-sub">累计 ¥{{ profile.totalPurchaseAmount }}</div>
+      </div>
+      <div class="card">
+        <div class="card-label">平均停留</div>
+        <div class="card-value">{{ profile.avgDwellSeconds }}<span class="card-unit">秒</span></div>
+        <div class="card-sub">停留 {{ profile.dwellCount }} 次</div>
+      </div>
+    </section>
+
+    <section v-if="profile" class="charts">
+      <div class="chart-box">
+        <div id="profile-action-chart" class="chart"></div>
+      </div>
+      <div class="chart-box">
+        <div id="profile-hour-chart" class="chart"></div>
+      </div>
+
+      <div class="chart-box">
+        <h3 class="audit-title">画像标签</h3>
+        <div v-if="profile.tags.length === 0" class="empty-tip">暂无标签，多产生一些行为后再看</div>
+        <div v-else class="tag-list">
+          <span v-for="tag in profile.tags" :key="tag.label" class="tag-chip">
+            {{ tag.label }}<b>{{ tag.weight }}</b>
+          </span>
+        </div>
+
+        <template v-if="profile.categoryPreferences.length > 0">
+          <h3 class="audit-title tag-subtitle">品类偏好</h3>
+          <div class="tag-list">
+            <span v-for="item in profile.categoryPreferences" :key="item.category" class="tag-chip">
+              {{ item.category }}<b>{{ item.count }}</b>
+            </span>
+          </div>
+        </template>
+
+        <h3 class="audit-title tag-subtitle">偏好对象 TOP</h3>
+        <div v-if="profile.topTargets.length === 0" class="empty-tip">暂无偏好对象</div>
+        <table v-else class="audit-table">
+          <thead>
+            <tr><th>对象</th><th>类型</th><th>次数</th></tr>
+          </thead>
+          <tbody>
+            <tr v-for="item in profile.topTargets" :key="`${item.resourceType}:${item.resourceId}`">
+              <td>{{ item.name }}</td>
+              <td>{{ item.resourceType }}</td>
+              <td>{{ item.count }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="chart-box">
+        <h3 class="audit-title">最近行为</h3>
+        <div v-if="profile.recentEvents.length === 0" class="empty-tip">暂无行为记录</div>
+        <table v-else class="audit-table">
+          <thead>
+            <tr><th>行为</th><th>对象</th><th>页面</th><th>时间</th></tr>
+          </thead>
+          <tbody>
+            <tr v-for="(item, idx) in profile.recentEvents" :key="idx">
+              <td>{{ actionLabel(item.action) }}</td>
+              <td>{{ item.resourceType }}#{{ item.resourceId }}</td>
+              <td>{{ item.pagePath }}</td>
+              <td>{{ formatTime(item.createdAt) }}</td>
+            </tr>
+          </tbody>
+        </table>
       </div>
     </section>
     </template>
@@ -765,6 +1110,130 @@ function resizeCharts() {
   white-space: nowrap;
 }
 
+/* 用户画像 */
+.profile-toolbar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.user-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.profile-hint {
+  color: #8c8c8c;
+  font-size: 13px;
+}
+
+.realtime-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 18px;
+  padding: 12px 18px;
+  margin-bottom: 18px;
+  border-radius: 10px;
+  border: 1px solid rgba(54, 207, 201, 0.35);
+  background: rgba(54, 207, 201, 0.08);
+  color: #d9d9d9;
+  font-size: 13px;
+}
+
+.realtime-strip b {
+  color: #36cfc9;
+  margin-left: 4px;
+}
+
+.rt-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #36cfc9;
+  color: #002329;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.rt-title {
+  color: #8ff5ef;
+  font-weight: 600;
+}
+
+.rt-empty {
+  margin-bottom: 18px;
+}
+
+.user-chip {
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.06);
+  color: #bfbfbf;
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.user-chip em {
+  font-style: normal;
+  margin-left: 6px;
+  color: #36cfc9;
+}
+
+.user-chip.active {
+  border-color: #1890ff;
+  background: rgba(24, 144, 255, 0.18);
+  color: #fff;
+}
+
+.profile-cards {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 16px;
+}
+
+.profile-cards .card {
+  padding: 18px 12px;
+}
+
+.profile-cards .card-label {
+  font-size: 14px;
+  margin-bottom: 8px;
+}
+
+.profile-cards .card-value {
+  font-size: 32px;
+}
+
+.tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.tag-chip {
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(79, 195, 247, 0.14);
+  border: 1px solid rgba(79, 195, 247, 0.35);
+  color: #9fdcff;
+  font-size: 13px;
+}
+
+.tag-chip b {
+  margin-left: 6px;
+  color: #4fc3f7;
+}
+
+.tag-subtitle {
+  margin-top: 20px;
+}
+
 /* 移动端适配：窄屏下单列布局，卡片两列排布 */
 @media (max-width: 768px) {
   .dashboard {
@@ -804,6 +1273,15 @@ function resizeCharts() {
     grid-template-columns: 1fr 1fr;
     gap: 10px;
     margin-bottom: 14px;
+  }
+
+  .profile-toolbar {
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .profile-cards {
+    grid-template-columns: 1fr 1fr;
   }
 
   .card {

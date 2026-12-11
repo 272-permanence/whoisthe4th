@@ -1,0 +1,24 @@
+# 表 → 索引映射：product 表同步到 scenic_search_v1
+# 与 backend/src/search/searchService.ts 的 productToDoc() 保持同一套字段口径
+dataSourceKey: defaultDS
+destination: example
+groupId: g1
+esMapping:
+  _index: scenic_search_v1
+  _id: id
+  upsert: true
+  sql: >-
+    SELECT p.id AS id,
+           p.name AS title,
+           p.description AS summary,
+           p.description AS description,
+           p.category AS category,
+           p.price AS price,
+           p.stock AS popularity,
+           DATE_FORMAT(p.updated_at, '%Y-%m-%dT%H:%i:%sZ') AS updated_at
+    FROM product p
+  # 增量条件：adapter 会把上次同步的最大 id 记在 ES 里，这里按主键递增拉取
+  objFields:
+    tags: array:,
+  etlCondition: 'where p.id > {}'
+  commitBatch: 500

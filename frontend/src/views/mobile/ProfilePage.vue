@@ -1,11 +1,9 @@
 <script setup lang="ts">
 /**
- * @file 个人中心页（成员D · 占位骨架）
- * @description 用户信息、我的发布、退出登录、管理者专属入口
- *              TODO: 等成员C的 /auth/login 接口出来后，用真实登录态替换 mockLogin
- *                    等成员C的商品管理后台 + 我的发布接口出来后填全
- * @author 第八组（成员D）
- * @date 2026-10-27
+ * @file 个人中心页（成员D · 骨架 → 成员C · 真实登录态 + 退出跳登录 + 商品入口）
+ * @description 登录态由 Pinia userStore 管理，退出后直接 router.replace('/login')
+ * @author 第八组（成员D + 成员C）
+ * @date 2026-11-25（2026-12-01 双端视觉改版）
  */
 import { computed } from 'vue';
 import { useRouter } from 'vue-router';
@@ -15,8 +13,11 @@ import { useUserStore } from '../../stores/user';
 const router = useRouter();
 const userStore = useUserStore();
 
-const displayName = computed(() => userStore.userInfo?.displayName || userStore.userInfo?.username || '未登录');
+const displayName = computed(() => userStore.userInfo?.displayName || userStore.userInfo?.username || '游客');
+const username = computed(() => userStore.userInfo?.username || '—');
+const userId = computed(() => userStore.userInfo?.id || '—');
 const isAdmin = computed(() => userStore.isAdmin);
+
 const roleLabel = computed(() => {
   const r = userStore.userInfo?.role;
   if (r === 'admin') return '管理员';
@@ -24,159 +25,397 @@ const roleLabel = computed(() => {
   return '普通用户';
 });
 
-// 快捷菜单
-const menuGroups = computed(() => [
+/** 菜单分组 — 全部走 router.push 跳转 */
+
+interface MenuItem {
+  icon: string;
+  label: string;
+  desc: string;
+  danger?: boolean;
+  onClick: () => unknown;
+}
+
+interface MenuGroup {
+  title: string;
+  hidden?: boolean;
+  items: MenuItem[];
+}
+
+const menuGroups = computed<MenuGroup[]>(() => [
   {
-    title: '我的',
+    title: '我的服务',
     items: [
-      { icon: 'location-o', label: '我的发布', onClick: () => showToast('待接口：我的失物招领列表') },
+      { icon: 'shop-o', label: '文创商城', desc: '景区周边好物', onClick: () => router.push('/products') },
+      { icon: 'star-o', label: '我的收藏', desc: '收藏的文创好物', onClick: () => router.push('/favorites') },
+      { icon: 'location-o', label: '我的发布', desc: '查看我发布的失物招领', onClick: () => router.push('/lost-found?mine=1') },
+      { icon: 'orders-o', label: '我的订单', desc: '商品购买记录', onClick: () => router.push('/orders') },
+    ],
+  },
+  {
+    title: '景区资讯',
+    items: [
+      { icon: 'volume-o', label: '景区公告', desc: '最新通知与活动', onClick: () => router.push('/announcements') },
+      { icon: 'records', label: '景点文案', desc: '景点故事与介绍', onClick: () => router.push('/scenic-articles') },
     ],
   },
   {
     title: '管理',
     hidden: !isAdmin.value,
     items: [
-      { icon: 'bar-chart-o', label: '数据面板', onClick: () => router.push('/dashboard') },
-      { icon: 'apps-o', label: '知识库管理', onClick: () => router.push('/admin/kb') },
-      { icon: 'shop-o', label: '商品管理', onClick: () => showToast('待成员C的商品管理后台') },
-      { icon: 'edit', label: '内容管理', onClick: () => router.push('/admin/content') },
+      { icon: 'apps-o', label: '管理后台', desc: '', onClick: () => router.push('/admin') },
+    ],
+  },
+  {
+    title: '帮助与设置',
+    items: [
+      { icon: 'contact', label: '在线客服', desc: '7×24 小时', onClick: () => router.push(isAdmin.value ? '/admin/cs' : '/cs') },
+      { icon: 'question-o', label: '关于景区 AI', desc: '', onClick: () => showToast('v1.0 · 第八组课程项目') },
     ],
   },
   {
     title: '账号',
     items: [
-      { icon: 'contact', label: '联系我们', onClick: () => showToast('功能待开发') },
+      {
+        icon: 'replay',
+        label: userStore.isLoggedIn ? '退出登录' : '去登录',
+        desc: userStore.isLoggedIn ? '清除本地登录态并返回登录页' : '',
+        danger: true,
+        onClick: () => {
+          if (userStore.isLoggedIn) doLogout();
+          else router.push('/login');
+        },
+      },
     ],
   },
 ]);
 
-// 登录/切换（占位 mock）
-function mockLogin(role: 'admin' | 'operator' | 'visitor') {
-  userStore.mockLogin(role);
-  showToast(`已切换为${role === 'admin' ? '管理员' : role === 'operator' ? '运营' : '普通用户'}`);
-}
-
 async function doLogout() {
-  if (!userStore.isLoggedIn) return;
   try {
-    await showConfirmDialog({ title: '确认', message: '确定退出登录？' });
-    userStore.logout();
-    showToast('已退出');
+    await showConfirmDialog({
+      title: '确认退出',
+      message: '退出后需要重新登录才能使用账号功能',
+      confirmButtonText: '退出',
+      confirmButtonColor: '#C45F55',
+    });
   } catch {
-    // 取消
+    return; // 用户点了取消
   }
+  userStore.logout();
+  showToast({ message: '已退出登录', position: 'top' });
+  // 直接跳登录页（带 redirect 让守卫自动处理）
+  router.replace({ name: 'login', query: { redirect: '/profile' } });
 }
 </script>
 
 <template>
   <div class="profile-page">
-    <!-- 顶部用户信息 -->
+    <!-- 顶部渐变用户卡片 -->
     <div class="user-card">
-      <div class="avatar">
-        <van-icon name="user-o" size="32" />
-      </div>
-      <div class="user-info">
-        <div class="user-name">
-          {{ displayName }}
-          <van-tag v-if="userStore.isLoggedIn" :type="isAdmin ? 'primary' : 'default'" size="medium">
-            {{ roleLabel }}
-          </van-tag>
+      <div class="bg-decor"></div>
+      <div class="card-content">
+        <div class="avatar">
+          <van-icon name="user-o" size="36" />
         </div>
-        <div class="user-desc" v-if="!userStore.isLoggedIn">未登录（可点击下方按钮切换角色）</div>
+        <div class="user-info">
+          <div class="user-name">
+            {{ displayName }}
+            <van-tag
+              v-if="userStore.isLoggedIn"
+              :type="isAdmin ? 'primary' : 'default'"
+              size="medium"
+              round
+            >
+              {{ roleLabel }}
+            </van-tag>
+          </div>
+          <div class="user-meta">
+            <span v-if="userStore.isLoggedIn">ID: {{ userId }}</span>
+            <span v-else>未登录</span>
+            <span class="dot">·</span>
+            <span>@{{ username }}</span>
+          </div>
+        </div>
+        <van-button
+          v-if="!userStore.isLoggedIn"
+          class="login-btn"
+          round
+          size="small"
+          @click="router.push('/login')"
+        >
+          登录
+        </van-button>
+      </div>
+
+      <!-- 桌面端：账号操作移入用户卡 -->
+      <div class="user-card__actions">
+        <van-button
+          v-if="userStore.isLoggedIn"
+          class="user-card__logout"
+          round
+          block
+          @click="doLogout"
+        >
+          退出登录
+        </van-button>
+        <van-button
+          v-else
+          class="user-card__login"
+          round
+          block
+          @click="router.push('/login')"
+        >
+          立即登录
+        </van-button>
       </div>
     </div>
 
-    <!-- 菜单 -->
-    <van-cell-group
-      v-for="group in menuGroups"
-      :key="group.title"
-      inset
-      class="menu-group"
-      :style="{ display: group.hidden ? 'none' : undefined }"
-    >
-      <template #title>{{ group.title }}</template>
-      <van-cell
-        v-for="item in group.items"
-        :key="item.label"
-        :title="item.label"
-        :icon="item.icon"
-        is-link
-        @click="item.onClick"
-      />
-    </van-cell-group>
-
-    <!-- 开发调试用：角色切换按钮（等 C 登录出来后删掉） -->
-    <div v-if="!userStore.isLoggedIn" class="dev-actions">
-      <p class="dev-hint">⚠️ 开发占位：点击下面按钮模拟登录不同角色</p>
-      <van-button size="small" type="primary" @click="mockLogin('admin')">模拟管理员</van-button>
-      <van-button size="small" type="warning" @click="mockLogin('operator')">模拟运营</van-button>
-      <van-button size="small" @click="mockLogin('visitor')">模拟普通用户</van-button>
+    <!-- 菜单分组 -->
+    <div class="menu-grid">
+      <section
+        v-for="group in menuGroups"
+        :key="group.title"
+        v-show="!group.hidden"
+        :class="['menu-section', { 'menu-section--account': group.title === '账号' }]"
+      >
+        <van-cell-group inset class="menu-group">
+          <template #title>
+            <span class="menu-title">{{ group.title }}</span>
+          </template>
+          <van-cell
+            v-for="item in group.items"
+            :key="item.label"
+            :title="item.label"
+            :icon="item.icon"
+            :value="item.desc || undefined"
+            is-link
+            :class="{ 'cell-danger': (item as { danger?: boolean }).danger }"
+            @click="item.onClick"
+          />
+        </van-cell-group>
+      </section>
     </div>
 
-    <!-- 退出 -->
-    <div v-if="userStore.isLoggedIn" class="logout-wrap">
-      <van-button block type="danger" plain @click="doLogout">退出登录</van-button>
-    </div>
+    <p class="page-footer">景区导览 AI · 第八组 · v1.0</p>
   </div>
 </template>
 
 <style scoped>
 .profile-page {
-  padding-bottom: 40px;
+  padding-bottom: 24px;
 }
 
+/* ============ 用户卡片 ============ */
 .user-card {
+  position: relative;
+  overflow: hidden;
+  padding: 28px 20px 26px;
+  background:
+    radial-gradient(circle at 88% 0%, rgba(255, 255, 255, 0.16) 0%, transparent 45%),
+    linear-gradient(135deg, #3F564B 0%, #5F7D6D 55%, #8FA898 100%);
+  color: #fff;
+}
+.bg-decor {
+  position: absolute;
+  right: -40px;
+  bottom: -50px;
+  width: 180px;
+  height: 180px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+}
+.bg-decor::after {
+  content: '';
+  position: absolute;
+  left: -90px;
+  top: -70px;
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+}
+.card-content {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 24px 16px;
-  background: linear-gradient(135deg, #1989fa, #4db8ff);
-  color: #fff;
 }
 .avatar {
-  width: 60px;
-  height: 60px;
+  width: 64px;
+  height: 64px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.22);
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
+  border: 2px solid rgba(255, 255, 255, 0.4);
 }
 .user-info {
   flex: 1;
+  min-width: 0;
 }
 .user-name {
-  font-size: 18px;
+  font-family: var(--font-serif);
+  font-size: 20px;
   font-weight: 600;
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
 }
-.user-desc {
+.user-card :deep(.van-tag) {
+  background: rgba(255, 255, 255, 0.22);
+  border: none;
+  color: #fff;
+}
+.user-meta {
   font-size: 12px;
   opacity: 0.85;
-  margin-top: 2px;
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.user-meta .dot {
+  opacity: 0.6;
+}
+.login-btn {
+  flex-shrink: 0;
+  background: #fff;
+  border: none;
+  color: var(--color-primary);
+  font-weight: 600;
+  padding: 0 20px;
+}
+
+/* 桌面端账号操作按钮（移动端隐藏） */
+.user-card__actions {
+  display: none;
+}
+
+/* ============ 菜单 ============ */
+.menu-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+  padding: 16px 12px 0;
+}
+
+.menu-section {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 
 .menu-group {
-  margin-top: 12px;
+  margin: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--color-surface);
 }
 
-.dev-actions {
-  margin-top: 20px;
-  padding: 0 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+/* Vant inset 组标题是卡片的兄弟节点，压缩默认留白 */
+.menu-section :deep(.van-cell-group__title--inset) {
+  padding: 0 4px 6px;
 }
-.dev-hint {
+
+.menu-title {
   font-size: 12px;
-  color: #ff976a;
-  margin-bottom: 4px;
+  font-weight: 600;
+  color: var(--color-text-2);
+  letter-spacing: 0.5px;
 }
 
-.logout-wrap {
-  margin-top: 24px;
-  padding: 0 16px;
+.cell-danger {
+  color: var(--color-danger) !important;
+}
+:deep(.cell-danger .van-cell__title) {
+  color: var(--color-danger);
+}
+
+.page-footer {
+  text-align: center;
+  font-size: 11px;
+  color: var(--color-text-3);
+  margin-top: 28px;
+}
+
+/* ============ 桌面 ============ */
+@media (min-width: 960px) {
+  .profile-page {
+    display: grid;
+    grid-template-columns: 320px minmax(0, 1fr);
+    gap: 24px;
+    align-items: start;
+    padding-bottom: 40px;
+  }
+
+  .user-card {
+    position: sticky;
+    top: 88px;
+    border-radius: var(--radius-md);
+    padding: 36px 32px 30px;
+  }
+  .card-content {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 16px;
+  }
+  .avatar {
+    width: 88px;
+    height: 88px;
+  }
+  .user-name {
+    font-size: 26px;
+  }
+  .user-meta {
+    flex-wrap: wrap;
+    font-size: 13px;
+  }
+  /* 桌面端登录按钮由 user-card__actions 提供 */
+  .login-btn {
+    display: none;
+  }
+
+  .user-card__actions {
+    display: flex;
+    width: 100%;
+    margin-top: 26px;
+    padding-top: 22px;
+    border-top: 1px solid rgba(255, 255, 255, 0.22);
+  }
+  .user-card__logout {
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(255, 255, 255, 0.42);
+    color: #fff;
+    font-weight: 600;
+  }
+  .user-card__logout:hover {
+    background: rgba(255, 255, 255, 0.22);
+    border-color: rgba(255, 255, 255, 0.62);
+  }
+  .user-card__login {
+    background: #fff;
+    border: none;
+    color: var(--color-primary);
+    font-weight: 600;
+  }
+
+  .menu-grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+    padding: 0;
+    align-items: start;
+  }
+  /* 账号操作已在左侧用户卡中，菜单区不再重复 */
+  .menu-section--account {
+    display: none !important;
+  }
+
+  .page-footer {
+    grid-column: 1 / -1;
+    margin-top: 8px;
+  }
 }
 </style>

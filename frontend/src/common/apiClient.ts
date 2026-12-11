@@ -61,6 +61,8 @@ function getToken(): string | null {
 function forceLogout(): void {
   localStorage.removeItem('token');
   localStorage.removeItem('user');
+  localStorage.removeItem('whoisthe4th_token');
+  localStorage.removeItem('whoisthe4th_user');
   if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
     window.location.replace(`/login?redirect=${encodeURIComponent(window.location.pathname + window.location.search)}`);
   }
@@ -90,6 +92,8 @@ export async function apiFetch<T>(path: string, options: ApiRequestOptions = {})
 
   const response = await fetch(fullUrl, {
     ...options,
+    // 禁用 HTTP 缓存，避免重复请求被 304 命中后 response.ok 为 false
+    cache: options.cache ?? 'no-store',
     headers: {
       ...autoHeaders,
       ...(options.headers ?? {})

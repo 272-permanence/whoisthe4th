@@ -1,4 +1,4 @@
-<!--
+﻿<!--
   @file 商品管理后台
   @author 第八组（成员C）
   @date 2026-11-03
@@ -31,6 +31,14 @@ const form = ref({
   stock: 0,
   category: '',
   imageUrl: ''
+});
+
+/** 规范分类（与 sql/06_product_mysql_seed.sql 一致），避免自由输入产生近似分类 */
+const CATEGORY_OPTIONS = ['特产', '纪念品', '日用品', '食品', '文创'];
+const categoryOptions = computed(() => {
+  const cur = form.value.category;
+  // 编辑旧数据时保留其自定义分类，防止下拉框显示为空
+  return cur && !CATEGORY_OPTIONS.includes(cur) ? [cur, ...CATEGORY_OPTIONS] : CATEGORY_OPTIONS;
 });
 
 async function loadProducts() {
@@ -185,7 +193,10 @@ onMounted(loadProducts);
         </div>
         <div class="form-row">
           <label>分类</label>
-          <input v-model="form.category" type="text" placeholder="如：文创/食品/门票" />
+          <select v-model="form.category">
+            <option value="">未分类</option>
+            <option v-for="c in categoryOptions" :key="c" :value="c">{{ c }}</option>
+          </select>
         </div>
         <div class="form-row">
           <label>图片 URL</label>
@@ -242,7 +253,7 @@ onMounted(loadProducts);
 
 .primary-btn {
   padding: 10px 20px;
-  background: linear-gradient(135deg, #667eea, #764ba2);
+  background: linear-gradient(135deg, #526F61, #425C50);
   color: #fff;
   border: none;
   border-radius: 6px;
@@ -324,7 +335,7 @@ td.low {
 .link-btn {
   background: none;
   border: none;
-  color: #667eea;
+  color: #526F61;
   cursor: pointer;
   padding: 4px 8px;
   font-size: 13px;
@@ -375,7 +386,8 @@ td.low {
 }
 
 .form-row input,
-.form-row textarea {
+.form-row textarea,
+.form-row select {
   width: 100%;
   box-sizing: border-box;
   padding: 10px 12px;
@@ -387,8 +399,9 @@ td.low {
 }
 
 .form-row input:focus,
-.form-row textarea:focus {
-  border-color: #667eea;
+.form-row textarea:focus,
+.form-row select:focus {
+  border-color: #526F61;
 }
 
 .form-grid {
@@ -404,3 +417,4 @@ td.low {
   margin-top: 20px;
 }
 </style>
+

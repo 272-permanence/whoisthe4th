@@ -6,9 +6,11 @@
  * @description 从 /api/v1/poi/list 动态读取景点数据，支持分类筛选、关键词搜索与详情弹窗。
  *              视觉遵循成员D 的《统一 UI 设计规范》：暖白底、墨绿主色、轻边框卡片。
  */
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { listPois, type Poi } from '../api/poi';
+import { matchedFragment, safeHighlight, searchApi, suggestApi, type SearchHit, type SearchResult } from '../api/search';
+import { trackClick, trackDwell } from '../utils/track';
 
 const router = useRouter();
 
@@ -35,10 +37,15 @@ const keyword = ref('');
 const activeCategory = ref('');
 const loading = ref(false);
 const errorMsg = ref('');
-const selected = ref<Poi | null>(null);
+const pageStartAt = ref(Date.now());
+
+/** 智能检索结果（null 表示非搜索态，继续走 /poi/list 原始数据） */
+const searchResult = ref<SearchResult | null>(null);
+const searchLoading = ref(false);
+const searchErrorMsg = ref('');
 
 /**
- * 拉取景点列表
+ * 拉取景点列表（非搜索态的原始逻辑）
  * @returns Promise<void>
  */
 async function loadPois(): Promise<void> {
@@ -56,14 +63,137 @@ async function loadPois(): Promise<void> {
   }
 }
 
+/** 卡片渲染项：搜索态附带高亮片段 */
+interface PoiDisplayItem {
+  poi: Poi;
+  highlight: SearchHit['highlight'] | null;
+}
+
+/** 搜索态按 ES 返回顺序匹配已加载景点；非搜索态直接展示原列表 */
+const displayItems = computed<PoiDisplayItem[]>(() => {
+  const result = searchResult.value;
+  if (!result) return pois.value.map((poi) => ({ poi, highlight: null }));
+  const map = new Map(pois.value.map((poi) => [poi.id, poi]));
+  const rows: PoiDisplayItem[] = [];
+  result.hits.forEach((hit) => {
+    const poi = map.get(hit.id);
+    if (poi) rows.push({ poi, highlight: hit.highlight ?? null });
+  });
+  return rows;
+});
+
+/** 搜索态提示：总数 + 纠错 + 意图 + 猜你想搜 */
+const searchTip = computed(() => {
+  const result = searchResult.value;
+  if (!result) return '';
+  const parts = [`共 ${result.total} 条`];
+  if (result.fixes?.length) {
+    parts.push(`已纠正 ${result.fixes.map((fix) => `${fix.from} → ${fix.to}`).join('、')}`);
+  }
+  if (result.intents?.length) parts.push(`意图：${result.intents.join('、')}`);
+  if (result.didYouMean) parts.push(`你是不是想搜：${result.didYouMean}`);
+  return parts.join(' · ');
+});
+
+/** 提交搜索：智能检索 kind=poi，同时按当前分类重新取基础列表用于卡片渲染 */
+async function submitSearch(): Promise<void> {
+  const q = keyword.value.trim();
+  if (!q) {
+    resetSearch();
+    return;
+  }
+  searchLoading.value = true;
+  searchErrorMsg.value = '';
+  try {
+    const [result, base] = await Promise.all([
+      searchApi({ q, kind: 'poi', size: 50, category: activeCategory.value || undefined }),
+      listPois({ category: activeCategory.value || undefined })
+    ]);
+    pois.value = base;
+    searchResult.value = result;
+  } catch (error) {
+    searchResult.value = null;
+    searchErrorMsg.value = error instanceof Error ? error.message : '搜索失败';
+  } finally {
+    searchLoading.value = false;
+  }
+}
+
+/** 退出搜索态，恢复原始列表 */
+function resetSearch(): void {
+  searchResult.value = null;
+  searchErrorMsg.value = '';
+  void loadPois();
+}
+
+/** 清空关键词（含输入框原生清除按钮）时自动恢复原始列表 */
+watch(keyword, (value) => {
+  if (!value.trim() && searchResult.value) resetSearch();
+});
+
+/** 联想候选：挂在原搜索框下方，不新增第二个输入框 */
+const suggestions = ref<string[]>([]);
+let suggestTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** 输入时防抖请求联想词（200ms，避免每敲一个字都打 ES） */
+function onKeywordInput(): void {
+  if (suggestTimer) clearTimeout(suggestTimer);
+  const q = keyword.value.trim();
+  if (!q) {
+    suggestions.value = [];
+    return;
+  }
+  suggestTimer = setTimeout(() => {
+    suggestApi(q, 8, 'poi')
+      .then((list) => {
+        suggestions.value = list.filter((item) => item && item !== q).slice(0, 8);
+      })
+      .catch(() => {
+        suggestions.value = [];
+      });
+  }, 200);
+}
+
+/** 点击联想词：回填关键词并直接检索 */
+function pickSuggest(item: string): void {
+  keyword.value = item;
+  suggestions.value = [];
+  onSearch();
+}
+
+/** 回车或点搜索按钮（带埋点） */
+function onSearch(): void {
+  suggestions.value = [];
+  trackClick('search', 'poi-search', {
+    page: 'poi',
+    keyword: keyword.value.trim(),
+    category: activeCategory.value || 'all',
+  });
+  void submitSearch();
+}
+
 /**
- * 切换分类后立即重新加载
+ * 切换分类：搜索态下按新分类重新检索，否则回原接口
  * @param value 分类值
  */
 function selectCategory(value: string): void {
   if (activeCategory.value === value) return;
   activeCategory.value = value;
-  void loadPois();
+  trackClick(value || 'all', 'poi-category-filter', { page: 'poi' });
+  if (searchResult.value) void submitSearch();
+  else void loadPois();
+}
+
+/**
+ * 进入景点详情页
+ */
+function openPoiDetail(poi: Poi): void {
+  trackClick(String(poi.id), 'poi', {
+    page: 'poi',
+    category: poi.category,
+    from: 'poi-card',
+  });
+  void router.push(`/pois/${poi.id}`);
 }
 
 /**
@@ -76,17 +206,22 @@ function formatCoordinate(poi: Poi): string {
   return `${poi.longitude.toFixed(5)}, ${poi.latitude.toFixed(5)}`;
 }
 
-/**
- * 跳转到导航页并带上终点
- * @param poi 景点
- */
-function goNavigate(poi: Poi): void {
-  selected.value = null;
-  void router.push({ path: '/navigate', query: { dest: String(poi.id) } });
+function goHome(): void {
+  trackClick('back-home', 'poi-page', { page: 'poi' });
+  void router.push('/');
 }
 
 onMounted(() => {
+  pageStartAt.value = Date.now();
   void loadPois();
+});
+
+onBeforeUnmount(() => {
+  const durationSec = (Date.now() - pageStartAt.value) / 1000;
+  trackDwell('poi-list', 'page', durationSec, {
+    page: 'poi',
+    category: activeCategory.value || 'all',
+  });
 });
 </script>
 
@@ -97,7 +232,7 @@ onMounted(() => {
         <h1>景点导览</h1>
         <p>西湖景区 POI 由后台统一维护，内容实时生效</p>
       </div>
-      <button class="ghost-btn" @click="router.push('/')">返回首页</button>
+      <button class="ghost-btn" @click="goHome">返回首页</button>
     </header>
 
     <div class="toolbar">
@@ -111,10 +246,16 @@ onMounted(() => {
             v-model="keyword"
             type="search"
             placeholder="搜索景点名称或简介"
-            @keyup.enter="loadPois"
+            @input="onKeywordInput"
+            @keyup.enter="onSearch"
           />
         </div>
-        <button class="primary-btn" @click="loadPois">搜索</button>
+        <button class="primary-btn" @click="onSearch">搜索</button>
+        <ul v-if="suggestions.length" class="suggest-list">
+          <li v-for="item in suggestions" :key="item" @mousedown.prevent="pickSuggest(item)">
+            <span class="suggest-icon">🔍</span>{{ item }}
+          </li>
+        </ul>
       </div>
       <div class="chips">
         <button
@@ -128,79 +269,51 @@ onMounted(() => {
       </div>
     </div>
 
-    <p v-if="errorMsg" class="state error">{{ errorMsg }}</p>
-    <p v-else-if="loading" class="state">正在加载景点…</p>
-    <p v-else-if="pois.length === 0" class="state">没有匹配的景点，换个关键词试试</p>
-
-    <div v-else class="poi-grid">
-      <article
-        v-for="poi in pois"
-        :key="poi.id"
-        class="poi-card"
-        @click="selected = poi"
-      >
-        <div class="card-top">
-          <span class="badge">{{ CATEGORY_LABELS[poi.category] ?? poi.category }}</span>
-          <span class="coord">{{ formatCoordinate(poi) }}</span>
-        </div>
-        <h2>{{ poi.name }}</h2>
-        <p class="desc">{{ poi.description || '暂无简介' }}</p>
-        <p class="location" v-if="poi.location">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0" />
-            <circle cx="12" cy="10" r="3" />
-          </svg>
-          <span>{{ poi.location }}</span>
-        </p>
-        <span class="more">查看详情 →</span>
-      </article>
-    </div>
-
-    <!-- 详情弹窗 -->
-    <div v-if="selected" class="modal-mask" @click.self="selected = null">
-      <div class="modal">
-        <button class="close-btn" aria-label="关闭" @click="selected = null">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M18 6 6 18" />
-            <path d="m6 6 12 12" />
-          </svg>
-        </button>
-        <span class="badge">{{ CATEGORY_LABELS[selected.category] ?? selected.category }}</span>
-        <h2>{{ selected.name }}</h2>
-        <p class="modal-desc">{{ selected.description || '暂无简介' }}</p>
-        <dl class="meta">
-          <div>
-            <dt>位置</dt>
-            <dd>{{ selected.location || '暂无' }}</dd>
+    <p v-if="searchErrorMsg || errorMsg" class="state error">{{ searchErrorMsg || errorMsg }}</p>
+    <p v-else-if="searchLoading || loading" class="state">{{ searchLoading ? '搜索中…' : '正在加载景点…' }}</p>
+    <template v-else>
+      <p v-if="searchResult" class="state search-meta">{{ searchTip }}</p>
+      <p v-if="displayItems.length === 0" class="state">没有匹配的景点，换个关键词试试</p>
+      <div v-else class="poi-grid">
+        <article
+          v-for="row in displayItems"
+          :key="row.poi.id"
+          class="poi-card"
+          @click="openPoiDetail(row.poi)"
+        >
+          <div class="card-top">
+            <span class="badge">{{ CATEGORY_LABELS[row.poi.category] ?? row.poi.category }}</span>
+            <span class="coord">{{ formatCoordinate(row.poi) }}</span>
           </div>
-          <div>
-            <dt>坐标</dt>
-            <dd>{{ formatCoordinate(selected) }}</dd>
-          </div>
-        </dl>
-        <div class="modal-actions">
-          <button class="ghost-btn" @click="selected = null">关闭</button>
-          <button
-            class="primary-btn"
-            :disabled="selected.longitude === null || selected.latitude === null"
-            @click="goNavigate(selected)"
-          >
-            导航前往
-          </button>
-        </div>
+          <h2 v-if="row.highlight?.title" v-html="safeHighlight(row.highlight?.title)" />
+          <h2 v-else>{{ row.poi.name }}</h2>
+          <p v-if="row.highlight?.summary" class="desc" v-html="safeHighlight(row.highlight?.summary)" />
+          <p v-else class="desc">{{ row.poi.description || '暂无简介' }}</p>
+          <p
+            v-if="row.highlight && !row.highlight.title && !row.highlight.summary && matchedFragment(row.highlight)"
+            class="desc"
+            v-html="'匹配片段：' + safeHighlight(matchedFragment(row.highlight))"
+          />
+          <p class="location" v-if="row.poi.location">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0" />
+              <circle cx="12" cy="10" r="3" />
+            </svg>
+            <span>{{ row.poi.location }}</span>
+          </p>
+          <span class="more">查看详情 →</span>
+        </article>
       </div>
-    </div>
+    </template>
   </div>
 </template>
 
 <style scoped>
 .poi-page {
-  min-height: 100vh;
   max-width: 1080px;
   margin: 0 auto;
-  padding: 32px 20px 60px;
+  padding: 20px 14px 48px;
   color: var(--color-text);
-  background: var(--color-bg);
   font-family: var(--font-sans);
 }
 
@@ -214,7 +327,9 @@ onMounted(() => {
 
 .page-header h1 {
   margin: 0 0 6px;
+  font-family: var(--font-serif);
   font-size: 24px;
+  font-weight: 600;
   color: var(--color-text);
 }
 
@@ -234,6 +349,42 @@ onMounted(() => {
 .search-row {
   display: flex;
   gap: 8px;
+  position: relative;
+}
+
+/* 联想下拉：从原搜索框下方展开，不改动搜索框本身 */
+.suggest-list {
+  position: absolute;
+  top: 42px;
+  left: 0;
+  right: 80px;
+  z-index: 30;
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+}
+
+.suggest-list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  color: var(--color-text);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.suggest-list li:hover {
+  background: rgba(82, 111, 97, 0.08);
+}
+
+.suggest-icon {
+  font-size: 12px;
+  opacity: 0.6;
 }
 
 .search-box {
@@ -348,6 +499,13 @@ onMounted(() => {
   color: var(--color-danger);
 }
 
+/* 搜索态提示行：复用 .state 的提示语气，仅改为紧随工具栏的一行说明 */
+.state.search-meta {
+  padding: 0 0 16px;
+  text-align: left;
+  font-size: 13px;
+}
+
 .poi-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
@@ -408,6 +566,15 @@ onMounted(() => {
   overflow: hidden;
 }
 
+/* 后端高亮片段 */
+.poi-card :deep(em) {
+  font-style: normal;
+  color: #c2410c;
+  background: #fff4e6;
+  border-radius: 2px;
+  padding: 0 2px;
+}
+
 .location {
   display: flex;
   align-items: center;
@@ -427,92 +594,25 @@ onMounted(() => {
   color: var(--color-primary);
 }
 
-.modal-mask {
-  position: fixed;
-  inset: 0;
-  background: rgba(16, 24, 20, 0.45);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-  z-index: var(--z-modal-mask, 40);
-}
-
-.modal {
-  position: relative;
-  width: 100%;
-  max-width: 520px;
-  padding: 24px;
-  border-radius: 8px;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  box-shadow: var(--shadow-lg);
-}
-
-.modal h2 {
-  margin: 10px 0 12px;
-  font-size: 20px;
-  color: var(--color-text);
-}
-
-.modal-desc {
-  margin: 0 0 16px;
-  color: var(--color-text-2);
-  font-size: 14px;
-  line-height: 1.7;
-}
-
-.meta {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 12px;
-  margin: 0 0 20px;
-}
-
-.meta dt {
-  font-size: 12px;
-  color: var(--color-text-3);
-}
-
-.meta dd {
-  margin: 4px 0 0;
-  font-size: 13px;
-  color: var(--color-text);
-}
-
-.modal-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-}
-
-.close-btn {
-  position: absolute;
-  top: 14px;
-  right: 14px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 4px;
-  border: none;
-  background: transparent;
-  color: var(--color-text-3);
-  cursor: pointer;
-}
-
-.close-btn:hover {
-  color: var(--color-text);
-}
-
 @media (max-width: 640px) {
   .poi-page {
-    padding: 20px 14px 48px;
+    padding: 16px 12px 48px;
   }
   .page-header h1 {
     font-size: 22px;
   }
   .poi-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (min-width: 960px) {
+  .poi-page {
+    max-width: none;
+    padding: 0 0 32px;
+  }
+  .page-header .ghost-btn {
+    display: none;
   }
 }
 </style>

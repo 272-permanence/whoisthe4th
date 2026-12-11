@@ -1,18 +1,25 @@
 <script setup lang="ts">
 /**
- * @file 游玩攻略详情页（成员D）
- * @description 路线信息 + 途经 POI 步骤链 + 每个 POI 的停留时长与简介
+ * @file 游玩攻略详情页（成员D · 扩展：加"开始导航"按钮 + 景点可点击跳导航 + 样式修正）
+ * @description 路线信息 + 途经 POI 步骤链 + 每个 POI 的停留时长与简介 + 导航按钮
  * @author 第八组（成员D）
- * @date 2026-11-03
+ * @date 2026-11-25（2026-12-01 双端视觉改版）
  */
 import { ref, onMounted, computed } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { showToast, showLoadingToast, closeToast } from 'vant';
-import { fetchRouteDetail, type RouteDetail } from '../../api/guide';
-import { trackAutoBind } from '../../utils/track';
+import { fetchRouteDetail, type RouteDetail, type PoiStep } from '../../api/guide';
+import { trackAutoBind, trackClick } from '../../utils/track';
 import Avatar from '../../components/common/Avatar.vue';
 
 const route = useRoute();
+const router = useRouter();
+
+/** 有历史才后退，否则回攻略列表 */
+function goBack(): void {
+  if (window.history.length > 1) router.back();
+  else router.replace('/routes');
+}
 const detail = ref<RouteDetail | null>(null);
 const loading = ref(true);
 
@@ -47,10 +54,21 @@ async function load() {
   }
 }
 
-onMounted(() => {
-  load();
-  trackAutoBind();
-});
+/** 点击景点 → 跳到导航（Navigate 页用 dest=景点ID 识别终点） */
+function goNavigateToPoi(step: PoiStep) {
+  trackClick('guide-detail-navigate-poi', 'guide-detail', { poiName: step.name });
+  router.push({ path: '/navigate', query: { dest: String(step.poi_id) } });
+}
+
+/** 开始整条路线的导航：Navigate 页支持终点参数，取路线最后一个景点 */
+function startFullNavigation() {
+  if (!detail.value || detail.value.steps.length === 0) return;
+  trackClick('guide-detail-start-navigate', 'guide-detail', { routeId: detail.value.id });
+  const last = detail.value.steps[detail.value.steps.length - 1];
+  router.push({ path: '/navigate', query: { dest: String(last.poi_id), routeId: String(detail.value.id) } });
+}
+
+onMounted(() => { load(); trackAutoBind(); });
 </script>
 
 <template>
@@ -62,10 +80,12 @@ onMounted(() => {
         <span class="guide-detail__avatar-name">小导 · 数字人</span>
         <span class="guide-detail__avatar-tip">正在查看路线：{{ detail.name }}</span>
       </div>
+      <button class="back-link" type="button" @click="goBack">‹ 返回攻略</button>
     </div>
 
     <!-- 路线头部 -->
     <div class="route-header">
+      <p class="route-kicker">GUIDE ROUTE</p>
       <h1>{{ detail.name }}</h1>
       <div class="route-tags">
         <van-tag type="primary" size="medium">{{ themeMap[detail.theme] ?? detail.theme }}</van-tag>
@@ -90,6 +110,7 @@ onMounted(() => {
         :key="step.poi_id"
         class="step-item"
         :data-track="`poi-step:${step.poi_id}`"
+        @click="goNavigateToPoi(step)"
       >
         <div class="step-seq">{{ step.seq }}</div>
         <div class="step-body">
@@ -103,23 +124,64 @@ onMounted(() => {
             <van-icon name="location-o" /> {{ step.location }}
           </div>
         </div>
+        <van-icon name="arrow" class="step-arrow" />
       </div>
     </van-cell-group>
+
+    <!-- "开始导航"按钮栏：移动端固定底部，桌面端变右侧信息卡 -->
+    <div class="nav-bar">
+      <van-button
+        type="primary"
+        block
+        round
+        icon="location-o"
+        :disabled="detail.steps.length === 0"
+        @click="startFullNavigation"
+      >
+        开始整条路线导航
+      </van-button>
+      <p class="nav-hint">也可点击上方任一景点，单独导航前往</p>
+    </div>
   </div>
 </template>
 
 <style scoped>
 .guide-detail {
-  padding-bottom: 32px;
+  padding-bottom: 140px;
 }
+
+.back-link {
+  margin-left: auto;
+  flex-shrink: 0;
+  padding: 6px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+  background: var(--color-surface);
+  color: var(--color-primary);
+  font-size: 12px;
+  cursor: pointer;
+}
+.back-link:hover {
+  border-color: var(--color-primary);
+}
+
+/* 西湖墨绿主题统一（替换旧蓝色） */
 .route-header {
-  background: linear-gradient(135deg, #1989fa, #4db8ff);
+  background: linear-gradient(135deg, #526F61 0%, #8AA094 100%);
   color: #fff;
-  padding: 24px 16px 20px;
+  padding: 24px 20px 22px;
+}
+.route-kicker {
+  margin: 0 0 8px;
+  font-size: 10px;
+  letter-spacing: 2.2px;
+  opacity: 0.65;
 }
 .route-header h1 {
   margin: 0 0 10px;
-  font-size: 20px;
+  font-family: var(--font-serif);
+  font-size: 24px;
+  font-weight: 600;
 }
 .route-tags {
   display: flex;
@@ -128,6 +190,7 @@ onMounted(() => {
   font-size: 13px;
   opacity: 0.9;
   margin-bottom: 10px;
+  flex-wrap: wrap;
 }
 .route-tags .van-tag {
   background: rgba(255, 255, 255, 0.25);
@@ -150,20 +213,30 @@ onMounted(() => {
 .steps-title {
   font-size: 14px;
   font-weight: 600;
+  color: var(--color-text, #303A35);
 }
 
 .step-item {
   display: flex;
+  align-items: center;
   gap: 12px;
   padding: 14px 12px;
-  border-bottom: 1px solid #f2f3f5;
+  border-bottom: 1px solid var(--color-border, #E8E8E2);
   position: relative;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.step-item:last-child {
+  border-bottom: none;
+}
+.step-item:hover {
+  background: var(--color-bg);
 }
 .step-seq {
   width: 26px;
   height: 26px;
   border-radius: 50%;
-  background: #1989fa;
+  background: var(--color-primary, #526F61);
   color: #fff;
   font-size: 13px;
   font-weight: 600;
@@ -172,10 +245,7 @@ onMounted(() => {
   justify-content: center;
   flex-shrink: 0;
 }
-.step-body {
-  flex: 1;
-  min-width: 0;
-}
+.step-body { flex: 1; min-width: 0; }
 .step-head {
   display: flex;
   align-items: center;
@@ -185,58 +255,125 @@ onMounted(() => {
 .step-name {
   font-size: 15px;
   font-weight: 600;
-  color: #1a1a1a;
+  color: var(--color-text, #303A35);
 }
-.step-cat {
-  font-size: 12px;
-  color: #969799;
-  margin-top: 2px;
-}
+.step-cat { font-size: 12px; color: var(--color-text-2, #7B827D); margin-top: 2px; }
 .step-desc {
   font-size: 13px;
-  color: #646566;
+  color: var(--color-text-2, #7B827D);
   margin-top: 6px;
   line-height: 1.5;
 }
 .step-loc {
   font-size: 12px;
-  color: #969799;
+  color: var(--color-text-2, #7B827D);
   margin-top: 4px;
 }
-.step-loc .van-icon {
-  margin-right: 2px;
-}
+.step-loc .van-icon { margin-right: 2px; }
+.step-arrow { color: var(--color-text-3, #A5AAA5); flex-shrink: 0; }
 
-.no-steps {
-  padding: 16px 0;
-}
+.no-steps { padding: 16px 0; }
 
-/* 数字人导览员横条（成员A 公用 Avatar） */
+/* 数字人导览员横条 */
 .guide-detail__avatar-bar {
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 12px 16px;
   margin: 12px 12px 4px;
-  border-radius: 14px;
-  background: linear-gradient(135deg, #eff6ff 0%, #f0f9ff 100%);
-  border: 1px solid #dbeafe;
+  border-radius: var(--radius-md);
+  background: linear-gradient(135deg, #E9EFEA 0%, #F3F7F4 100%);
+  border: 1px solid #D6E1D9;
 }
-.guide-detail__avatar-bar :deep(.avatar) {
-  flex-shrink: 0;
-}
+.guide-detail__avatar-bar :deep(.avatar) { flex-shrink: 0; }
 .guide-detail__avatar-info {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
 }
 .guide-detail__avatar-name {
   font-size: 14px;
   font-weight: 600;
-  color: #1e40af;
+  color: var(--color-primary, #526F61);
 }
 .guide-detail__avatar-tip {
   font-size: 12px;
-  color: #3b82f6;
+  color: #8AA094;
+  line-height: 1.4;
+}
+
+/* 底部导航按钮栏 */
+.nav-bar {
+  position: fixed;
+  left: 0; right: 0; bottom: 0;
+  z-index: 10;
+  padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  background: #FFFFFF;
+  border-top: 1px solid var(--color-border, #E8E8E2);
+}
+.nav-bar .van-button {
+  background: var(--color-primary, #526F61);
+  border-color: var(--color-primary, #526F61);
+}
+.nav-hint {
+  font-size: 11px;
+  color: var(--color-text-3, #A5AAA5);
+  text-align: center;
+  margin: 6px 0 0;
+}
+
+/* ============ 桌面：双栏布局，按钮栏变右侧卡片 ============ */
+@media (min-width: 960px) {
+  .guide-detail {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    grid-template-rows: auto auto 1fr;
+    grid-template-areas:
+      'avatar avatar'
+      'header side'
+      'steps side';
+    column-gap: 24px;
+    align-items: start;
+    padding-bottom: 24px;
+  }
+
+  .guide-detail__avatar-bar {
+    grid-area: avatar;
+    margin: 0 0 16px;
+  }
+
+  .route-header {
+    grid-area: header;
+    border-radius: var(--radius-md);
+    padding: 28px 28px 26px;
+  }
+
+  .route-header h1 {
+    font-size: 30px;
+  }
+
+  .steps-group {
+    grid-area: steps;
+    margin: 16px 0 0;
+  }
+
+  .nav-bar {
+    grid-area: side;
+    position: sticky;
+    top: 88px;
+    align-self: start;
+    padding: 22px;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+  }
+  .nav-bar .van-button {
+    height: 44px;
+  }
+  .nav-hint {
+    margin-top: 10px;
+    line-height: 1.5;
+  }
 }
 </style>

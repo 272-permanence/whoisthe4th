@@ -7,10 +7,13 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import cors from 'cors';
 import multer from 'multer';
+import http from 'node:http';
 import { config } from './config.js';
 import { ErrorCodeEnum } from './constants/errorCodes.js';
 import { HttpError } from './utils/httpError.js';
 import { createLogger } from './common/logger.js';
+import { initCsSocket } from './ws/index.js';
+import { initCsTables } from './ws/db.js';
 
 // ========== 路由导入 ==========
 // 成员A：语音交互 + 数据分析
@@ -22,9 +25,11 @@ import ttsRouter from './routes/tts.js';
 // 成员B：高德路径规划代理（导航页用）
 import navigationRouter from './routes/navigation.js';
 
-// 成员C：知识库 + 鉴权 + 内容管理 + 图片上传
+// 成员C：知识库 + 鉴权 + 内容管理 + 图片上传 + 统一身份认证 6 通道
 import kbRouter from './routes/kb.js';
 import authRouter from './routes/auth.js';
+import unifiedAuthRouter from './routes/unifiedAuth.js';
+import ssoPlatformRouter from './routes/ssoPlatform.js';
 import productRouter from './routes/product.js';
 import contentRouter from './routes/content.js';
 import adminContentRouter from './routes/adminContent.js';
@@ -37,13 +42,23 @@ import homeRouter from './routes/home.js';
 import guideRouter from './routes/guide.js';
 import poiRouter from './routes/poi.js';
 import logsRouter from './routes/logs.js';
+import csRouter from './routes/cs.js';
+// 成员C：ES 全文/语义搜索模块
+import searchRouter, { initSearchModule } from './search/routes.js';
+// 成员D：订单与支付
+import orderRouter from './routes/order.js';
+import paymentRouter from './routes/payment.js';
+import { getPaymentProvider } from './services/payment/index.js';
 
 // ========== 初始化函数 & 中间件 ==========
 import { initAnalyticsTables, closeDb } from './analytics/db.js';
+import { initUserProfileTable } from './analytics/profileService.js';
 import { initTables as initLostFoundTables } from './lostFound/db.js';
 import { initTables as initLogTables } from './services/logService.js';
+import { syncAdminAccountsFromMysql } from './services/authService.js';
 import { startLogQueueConsumer, stopLogQueueConsumer } from './services/logQueue.js';
 import { initRedis, closeRedis } from './common/redis.js';
+import { startJobScheduler, stopJobScheduler } from './jobs/scheduler.js';
 import { traceIdMiddleware } from './middleware/traceId.js';
 import { authMiddleware } from './middleware/auth.js';
 import { operationLogMiddleware } from './middleware/operationLog.js';
@@ -52,9 +67,9 @@ import { logError } from './services/errorLogger.js';
 const log = createLogger('app');
 const app = express();
 
-// ========== CORS：暴露 X-Trace-Id 响应头，前端才能读到 ==========
+// ========== CORS：开发期全允许 origin，方便本地/局域网/手机调试 ==========
 app.use(cors({
-  origin: config.frontendUrl,
+  origin: true, // Reflect request origin，允许任何来源（credentials 必须配 array/true 时回显，这里 origin:true + credentials:true 组合 Express cors 会自动回显请求 origin）
   credentials: true,
   exposedHeaders: ['X-Trace-Id']
 }));
@@ -87,11 +102,17 @@ app.use('/api/v1/navigation', navigationRouter);
 // 成员C
 app.use('/api/v1/kb', kbRouter);
 app.use('/api/v1/auth', authRouter);
+// 统一身份认证 6 通道：captcha / providers / phone / email / wechat / sso / cert
+app.use('/api/v1/auth', unifiedAuthRouter);
+// SSO 模拟平台：独立路由组，返回 HTML 登录页 + ticket 票据（不走 /api 前缀）
+app.use('/sso-platform', ssoPlatformRouter);
 app.use('/api/v1/products', productRouter);
 app.use('/api/v1/content', contentRouter);
 app.use('/api/v1/admin/content', adminContentRouter);
 app.use('/api/v1/admin/users', userRouter);
 app.use('/api/v1/admin/upload', uploadRouter);
+// 成员C：ES 全文检索 / 联想 / 语义 / 纠错 / 深分页
+app.use('/api/v1/search', searchRouter);
 
 // 成员D
 app.use('/api/v1/lost-found', lostFoundRouter);
@@ -99,6 +120,14 @@ app.use('/api/v1/home', homeRouter);
 app.use('/api/v1/routes', guideRouter);
 app.use('/api/v1/poi', poiRouter);
 app.use('/api/v1/logs', logsRouter);
+app.use('/api/v1/cs', csRouter);
+
+// 成员D：商品订单 + mock 支付链路（真实渠道接入见 services/payment/provider.ts）
+app.use('/api/v1/orders', orderRouter);
+// mock 收银回调仅在模拟支付模式挂载；换成真实 provider 后由各自的验签通知接口接管
+if (getPaymentProvider().name === 'mock') {
+  app.use('/api/v1/payments', paymentRouter);
+}
 
 // ========== 健康检查 ==========
 app.get('/health', (_req, res) => {
@@ -142,6 +171,28 @@ async function bootstrap(): Promise<void> {
     } catch (e) {
       log.WARN(`logs 数据表初始化跳过（MySQL 不可用）: ${String(e)}`);
     }
+    // 客服会话消息表：保证重启/重新登录后仍能回看历史对话
+    try {
+      await initCsTables();
+    } catch (e) {
+      log.WARN(`客服会话表初始化跳过（MySQL 不可用，退化为纯内存）: ${String(e)}`);
+    }
+
+    // 后端通过 SQL / seed 写入 MySQL admin_user 的管理员账号，同步到本地认证库后才能登录后台/客服
+    try {
+      await syncAdminAccountsFromMysql();
+    } catch (e) {
+      log.WARN(`管理员账号同步跳过（MySQL 不可用）: ${String(e)}`);
+    }
+
+    // 画像表可用才启动定时任务，避免 MySQL 未启动时每 10 秒刷错误日志
+    let profileTableReady = false;
+    try {
+      await initUserProfileTable();
+      profileTableReady = true;
+    } catch (e) {
+      log.WARN(`user_profile 表初始化跳过（MySQL 不可用）: ${String(e)}`);
+    }
 
     // Redis 消息队列：连不上不影响启动，日志改为直写、大屏退回本机推送
     const redisReady = await initRedis();
@@ -150,12 +201,30 @@ async function bootstrap(): Promise<void> {
     }
     await startAnalyticsPush();
 
-    app.listen(config.port, () => {
+    // ES 搜索模块：不可用时仅告警，不影响主服务启动
+    void initSearchModule().catch((e) => {
+      log.WARN(`ES 搜索模块初始化跳过: ${String(e)}`);
+    });
+
+    if (profileTableReady) {
+      startJobScheduler();
+    } else {
+      log.WARN('MySQL 不可用，定时任务未启动');
+    }
+
+    // 创建 HTTP server（Socket.IO 需要挂载在同一个 server 上）
+    const server = http.createServer(app);
+
+    // 挂载客服聊天 Socket.IO
+    initCsSocket(server);
+
+    server.listen(config.port, () => {
       log.INFO(`后端服务已启动: http://localhost:${config.port}`);
       log.INFO(`允许跨域的前端地址: ${config.frontendUrl}`);
       log.INFO(`语音交互接口: POST /api/v1/asr-tts/asr | GET /api/v1/tts/stream (新) | GET /api/v1/asr-tts/tts/stream (旧，redirect)`);
       log.INFO(`日志审计接口: GET /api/v1/logs/{operation|error|login} | GET /api/v1/logs/trace/:traceId`);
       log.INFO(`大屏统计: GET /api/v1/analytics/stats | SSE /api/v1/analytics/stream`);
+      log.INFO(`客服聊天: Socket.IO namespace /cs`);
     });
   } catch (error) {
     log.ERROR(`后端服务启动失败: ${error instanceof Error ? error.message : String(error)}`);
@@ -166,6 +235,7 @@ async function bootstrap(): Promise<void> {
 // 优雅关闭：先停消费者与定时器，再断开 Redis / MySQL
 async function shutdown(signal: string): Promise<void> {
   log.INFO(`收到 ${signal}，正在关闭服务...`);
+  stopJobScheduler();
   await stopLogQueueConsumer();
   await cleanupAnalytics();
   await closeRedis();

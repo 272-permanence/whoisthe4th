@@ -4,7 +4,7 @@
  * @date 2026-10-27
  * @description 统一复用 analytics/db.ts 提供的 master（写）/ slave（读）连接池，
  *              不再独立建池。理由：
- *                1) 读写分离全项目只开两套池（master 3307 + slave 3308），避免重复配置
+ *                1) 读写分离全项目只开两套池（默认 master 3306 + slave 3306，见 backend/.env），避免重复配置
  *                2) 主从复制只在 MySQL 层做，应用只负责按操作类型路由 SQL
  *                3) 本模块的 SELECT 走从库、INSERT/UPDATE/DELETE/CREATE TABLE 走主库
  */
@@ -49,7 +49,7 @@ export async function initTables(): Promise<void> {
         FOR EACH ROW SET NEW.updated_at = CURRENT_TIMESTAMP
     `);
 
-    log.INFO('lost_found 表 + 触发器初始化成功（主库 3307）');
+    log.INFO('lost_found 表 + 触发器初始化成功（主库）');
   } catch (error) {
     log.ERROR(`lost_found 表初始化失败: ${String(error)}`);
     throw error;

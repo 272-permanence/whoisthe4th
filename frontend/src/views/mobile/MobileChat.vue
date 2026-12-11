@@ -4,11 +4,13 @@
  * @author 第八组（成员A）
  * @date 2026-11-10
  * @description 复用成员A的多模态交互引擎（语音采集 + 识别 + LLM + TTS 流式播报），
- *              以移动端紧凑布局呈现：顶部 Avatar 数字人 + 对话气泡列表 + 底部输入区。
+ *              以移动端紧凑布局呈现：顶部数字人（与 PC 端 /interact 统一为 Live2D，
+ *              加载失败自动降级 Canvas 小导）+ 对话气泡列表 + 底部输入区。
  *              替换 D 之前临时挂在 TabBar 上的 PC 端 InteractionView.vue。
  */
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import Avatar from '../../components/common/Avatar.vue';
+import Live2dAvatar from '../../components/interaction/Live2dAvatar.vue';
 import { useAudioCapture } from '../../composables/useAudioCapture';
 import { useTtsStream } from '../../composables/useTtsStream';
 import { transcribeAudio } from '../../api/asrTts';
@@ -19,12 +21,17 @@ import type { ChatRole, ChatTurn } from '../../types/interaction';
 /** 常用问题快捷选项 */
 const PRESET_QUESTIONS = ['西湖有哪些必看景点？', '雷峰塔有什么历史故事？', '推荐一条两小时游览路线'];
 
+/** userId（匿名伪 ID，用于 analytics/log 去重） */
+const userId = 'u-' + (typeof sessionStorage !== 'undefined' ? (sessionStorage.getItem('anon_uid') || (() => { const v = Math.random().toString(36).slice(2, 10); sessionStorage.setItem('anon_uid', v); return v; })()) : Math.random().toString(36).slice(2, 10));
+
 const turns = ref<ChatTurn[]>([]);
 const isRecognizing = ref(false);
 const pipelineError = ref('');
 const inputText = ref('');
 /** 对话气泡滚动容器的 ref，用于自动滚到底 */
 const listRef = ref<HTMLElement | null>(null);
+/** 每轮 AI 回复的评分状态：{ turnId: 'positive' | 'negative' | null } */
+const ratedTurns = ref<Record<string, 'positive' | 'negative'>>({});
 
 /** 流式语音合成 */
 const {
@@ -48,6 +55,26 @@ const {
 
 const displayError = computed(() => pipelineError.value || captureError.value || ttsError.value);
 const isBusy = computed(() => isRecognizing.value || isStreaming.value);
+
+/** 与 PC 端 /interact 统一：优先 Live2D 数字人，加载失败（弱网/CDN 超时）时降级为 Canvas 小导 */
+const useLive2d = ref(true);
+/** Live2D 降级原因，用于在顶栏说明当前渲染方式 */
+const live2dFallbackReason = ref('');
+
+/** 数字人渲染方式说明，与 PC 页文案保持一致 */
+const avatarRenderer = computed(() => {
+  if (useLive2d.value) return 'Live2D 模型 · 口型同步';
+  return `Canvas 兜底${live2dFallbackReason.value === '' ? '' : `（${live2dFallbackReason.value}）`}`;
+});
+
+/**
+ * Live2D 加载失败时切换到 Canvas 数字人
+ * @param reason 失败原因
+ */
+function handleLive2dUnavailable(reason: string): void {
+  live2dFallbackReason.value = reason;
+  useLive2d.value = false;
+}
 
 /** 数字人状态文案 */
 const avatarStatus = computed(() => {
@@ -144,6 +171,48 @@ function onSubmit(): void {
   askQuestion(inputText.value);
 }
 
+/**
+ * 主动好评/差评：调 analytics/log 带 userRating，直接记为显式情感反馈
+ * 一个 turn 只能评一次，已评的 turn 再点可切换
+ */
+async function onRate(turnId: string, rating: 'positive' | 'negative'): Promise<void> {
+  const current = ratedTurns.value[turnId];
+  // 同一操作再点一次 = 撤销；不同操作 = 切换
+  const effective: 'positive' | 'negative' | null = current === rating ? null : rating;
+
+  // 找到该 turn 对应的 user 提问（turns 数组里 turn 前面最近一个 user 气泡）
+  const idx = turns.value.findIndex(t => t.id === turnId);
+  let userMessage = '';
+  for (let i = idx - 1; i >= 0; i--) {
+    if (turns.value[i].role === 'user') { userMessage = turns.value[i].text; break; }
+  }
+  if (!userMessage) return;
+  const assistantReply = turns.value[idx]?.text ?? '';
+
+  try {
+    if (effective) {
+      ratedTurns.value[turnId] = effective;
+      await fetch('/api/v1/analytics/log', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId,
+          message: userMessage,
+          response: assistantReply,
+          scenicSpot: null,
+          userRating: effective,
+        }),
+      });
+      trackClick(`chat-${effective === 'positive' ? 'like' : 'dislike'}`, 'mobile-chat', { turnId });
+    } else {
+      delete ratedTurns.value[turnId];
+    }
+  } catch (err) {
+    // 埋点失败不影响主流程
+    console.warn('[chat] 评分上报失败', err);
+  }
+}
+
 onMounted(() => {
   trackAutoBind();
 });
@@ -151,12 +220,23 @@ onMounted(() => {
 
 <template>
   <div class="mobile-chat">
-    <!-- 顶部 Avatar 横条 -->
+    <!-- 顶部数字人：移动端为横条，桌面端变为左侧舞台 -->
     <header class="mobile-chat__header">
-      <div class="mobile-chat__avatar-wrap">
+      <div
+        class="mobile-chat__avatar-wrap"
+        :class="{ 'mobile-chat__avatar-wrap--live2d': useLive2d }"
+      >
+        <Live2dAvatar
+          v-if="useLive2d"
+          height="64px"
+          :mouth-open="mouthOpen"
+          :is-speaking="isStreaming"
+          @unavailable="handleLive2dUnavailable"
+        />
         <Avatar
+          v-else
           mode="lip-sync"
-          size="sm"
+          size="md"
           :mouth-open="mouthOpen"
           :is-speaking="isStreaming"
         />
@@ -164,14 +244,16 @@ onMounted(() => {
       <div class="mobile-chat__meta">
         <span class="mobile-chat__name">小导 · 数字人</span>
         <span class="mobile-chat__status">{{ avatarStatus }}</span>
+        <span class="mobile-chat__engine">渲染方式：{{ avatarRenderer }}</span>
         <span v-if="provider" class="mobile-chat__engine">语音引擎：{{ provider }}</span>
       </div>
+      <p class="mobile-chat__stage-hint">按住麦克风或直接打字，问我关于西湖的一切</p>
       <button
         v-if="isStreaming"
         class="mobile-chat__stop"
         type="button"
         @click="stopSpeaking"
-      >■ 停止</button>
+      >■ 停止播报</button>
     </header>
 
     <!-- 对话气泡列表 -->
@@ -179,9 +261,34 @@ onMounted(() => {
       <div
         v-for="turn in turns"
         :key="turn.id"
-        :class="['mobile-chat__bubble', turn.role === 'user' ? 'mobile-chat__bubble--user' : 'mobile-chat__bubble--assistant']"
+        :class="['mobile-chat__turn-wrapper', turn.role === 'user' ? 'mobile-chat__turn-wrapper--user' : 'mobile-chat__turn-wrapper--assistant']"
       >
-        {{ turn.text }}
+        <div
+          :class="['mobile-chat__bubble', turn.role === 'user' ? 'mobile-chat__bubble--user' : 'mobile-chat__bubble--assistant']"
+        >
+          {{ turn.text }}
+        </div>
+
+        <!-- assistant 气泡下方：👍👎 主动好评（用户消息不显示） -->
+        <div
+          v-if="turn.role === 'assistant'"
+          class="mobile-chat__rate-bar"
+        >
+          <button
+            class="mobile-chat__rate-btn"
+            :class="{ 'mobile-chat__rate-btn--active': ratedTurns[turn.id] === 'positive' }"
+            type="button"
+            title="好评"
+            @click="onRate(turn.id, 'positive')"
+          >👍 好评</button>
+          <button
+            class="mobile-chat__rate-btn"
+            :class="{ 'mobile-chat__rate-btn--active': ratedTurns[turn.id] === 'negative' }"
+            type="button"
+            title="差评"
+            @click="onRate(turn.id, 'negative')"
+          >👎 差评</button>
+        </div>
       </div>
 
       <!-- 空态提示 -->
@@ -216,8 +323,12 @@ onMounted(() => {
         @mousedown.prevent="startRecording"
         @mouseup.prevent="stopRecording"
       >
-        <span v-if="!isRecording">🎤</span>
-        <span v-else class="mobile-chat__mic-pulse">●</span>
+        <svg class="mobile-chat__mic-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <rect x="9" y="2.8" width="6" height="11" rx="3" />
+          <path d="M5.5 11.2a6.5 6.5 0 0 0 13 0" />
+          <path d="M12 17.8v3.4" />
+          <path d="M8.8 21.2h6.4" />
+        </svg>
       </button>
 
       <!-- 实时音量条（仅录音时显示） -->
@@ -249,35 +360,46 @@ onMounted(() => {
 .mobile-chat {
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
-  background: #f7f8fa;
+  height: calc(100vh - 50px - env(safe-area-inset-bottom));
+  height: calc(100dvh - 50px - env(safe-area-inset-bottom));
+  background: var(--color-bg);
 }
 
-/* ===== 顶部 Avatar 横条 ===== */
+/* ===== 顶部数字人（移动端横条） ===== */
 .mobile-chat__header {
   display: flex;
   align-items: center;
   gap: 12px;
   padding: 12px 16px;
-  background: linear-gradient(135deg, #1989fa 0%, #0f6dd8 100%);
+  background: linear-gradient(135deg, #526F61 0%, #3F564B 100%);
   color: #fff;
   position: sticky;
   top: 0;
   z-index: 10;
-  box-shadow: 0 2px 8px rgba(25, 137, 250, 0.25);
+  box-shadow: 0 2px 10px rgba(63, 86, 75, 0.25);
 }
 
 .mobile-chat__avatar-wrap {
   flex-shrink: 0;
-  /* Avatar size="sm" 宽度 120px，这里缩到 ~56px 显示 */
-  transform: scale(0.46);
-  transform-origin: left center;
   width: 56px;
-  height: 64px;
+  height: 63px;
   border-radius: 50%;
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.12);
   border: 2px solid rgba(255, 255, 255, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Live2D 模式：组件自身按 height="64px" 适配容器，不再整体缩放 */
+.mobile-chat__avatar-wrap--live2d {
+  transform: none;
+}
+
+/* 小尺寸顶栏不展示加载提示文字，避免溢出圆形裁剪区 */
+.mobile-chat__avatar-wrap--live2d :deep(.live2d-avatar__hint) {
+  display: none;
 }
 
 .mobile-chat__meta {
@@ -304,6 +426,10 @@ onMounted(() => {
   opacity: 0.7;
 }
 
+.mobile-chat__stage-hint {
+  display: none;
+}
+
 .mobile-chat__stop {
   flex-shrink: 0;
   padding: 6px 10px;
@@ -312,6 +438,7 @@ onMounted(() => {
   background: rgba(255, 255, 255, 0.15);
   color: #fff;
   font-size: 12px;
+  cursor: pointer;
 }
 
 /* ===== 对话列表 ===== */
@@ -325,6 +452,14 @@ onMounted(() => {
 }
 
 /* 气泡基础样式 */
+.mobile-chat__turn-wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.mobile-chat__turn-wrapper--user { align-items: flex-end; }
+.mobile-chat__turn-wrapper--assistant { align-items: flex-start; }
+
 .mobile-chat__bubble {
   max-width: 78%;
   padding: 10px 14px;
@@ -336,34 +471,56 @@ onMounted(() => {
 }
 
 .mobile-chat__bubble--user {
-  align-self: flex-end;
-  background: #1989fa;
+  background: var(--color-primary, #526F61);
   color: #fff;
   border-bottom-right-radius: 4px;
-  box-shadow: 0 2px 6px rgba(25, 137, 250, 0.2);
+  box-shadow: 0 2px 8px rgba(82, 111, 97, 0.22);
 }
 
 .mobile-chat__bubble--assistant {
-  align-self: flex-start;
-  background: #fff;
-  color: #333;
-  border: 1px solid #ebedf0;
+  background: var(--color-surface, #fff);
+  color: var(--color-text, #303A35);
+  border: 1px solid var(--color-border, #E8E8E2);
   border-bottom-left-radius: 4px;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.05);
+  box-shadow: none;
 }
+
+/* 好评/差评按钮组 */
+.mobile-chat__rate-bar {
+  display: flex;
+  gap: 6px;
+  padding-left: 4px;
+}
+.mobile-chat__rate-btn {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border, #E8E8E2);
+  background: var(--color-surface, #fff);
+  color: var(--color-text-3, #A5AAA5);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.mobile-chat__rate-btn--active {
+  background: var(--color-primary, #526F61);
+  border-color: var(--color-primary, #526F61);
+  color: #fff;
+}
+.mobile-chat__rate-btn:active { transform: scale(0.94); }
 
 /* 空态 */
 .mobile-chat__empty {
   padding: 40px 20px 20px;
   text-align: center;
-  color: #969799;
+  color: var(--color-text-2, #7B827D);
 }
 
 .mobile-chat__empty-title {
   margin: 0 0 4px;
-  font-size: 16px;
+  font-family: var(--font-serif);
+  font-size: 18px;
   font-weight: 600;
-  color: #323233;
+  color: var(--color-text, #303A35);
 }
 
 .mobile-chat__empty-sub {
@@ -381,16 +538,16 @@ onMounted(() => {
 .mobile-chat__preset-chip {
   padding: 8px 14px;
   border-radius: 999px;
-  border: 1px solid #1989fa;
-  background: #fff;
-  color: #1989fa;
+  border: 1px solid var(--color-primary, #526F61);
+  background: var(--color-surface, #fff);
+  color: var(--color-primary, #526F61);
   font-size: 13px;
   cursor: pointer;
   transition: background 0.2s, color 0.2s;
 }
 
 .mobile-chat__preset-chip:active {
-  background: #1989fa;
+  background: var(--color-primary, #526F61);
   color: #fff;
 }
 
@@ -403,10 +560,10 @@ onMounted(() => {
 .mobile-chat__error {
   margin: 0 14px 6px;
   padding: 8px 12px;
-  border-radius: 8px;
-  background: rgba(237, 64, 64, 0.1);
-  border: 1px solid rgba(237, 64, 64, 0.3);
-  color: #ed4014;
+  border-radius: var(--radius-sm);
+  background: var(--color-danger-soft, #F2DFDF);
+  border: 1px solid #f3d4d0;
+  color: var(--color-danger, #C45F55);
   font-size: 12px;
   text-align: center;
 }
@@ -417,8 +574,8 @@ onMounted(() => {
   align-items: center;
   gap: 10px;
   padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
-  background: #fff;
-  border-top: 1px solid #ebedf0;
+  background: var(--color-surface, #fff);
+  border-top: 1px solid var(--color-border, #E8E8E2);
   position: sticky;
   bottom: 0;
   z-index: 10;
@@ -426,20 +583,32 @@ onMounted(() => {
 
 /* 麦克风按钮（大号圆形） */
 .mobile-chat__mic {
+  position: relative;
   flex-shrink: 0;
-  width: 52px;
-  height: 52px;
+  width: 54px;
+  height: 54px;
   border-radius: 50%;
   border: none;
-  background: #1989fa;
+  background: linear-gradient(160deg, #6a8a79, var(--color-primary, #526F61));
   color: #fff;
-  font-size: 22px;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 3px 10px rgba(25, 137, 250, 0.4);
-  transition: transform 0.1s, background 0.2s;
+  box-shadow: 0 4px 12px rgba(82, 111, 97, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  transition: transform 0.1s, background 0.2s, box-shadow 0.2s;
   touch-action: none;
+  cursor: pointer;
+}
+
+.mobile-chat__mic-icon {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
 }
 
 .mobile-chat__mic:active {
@@ -447,29 +616,41 @@ onMounted(() => {
 }
 
 .mobile-chat__mic:disabled {
-  background: #c8c9cc;
+  background: #C8CBC7;
   box-shadow: none;
   cursor: not-allowed;
 }
 
 .mobile-chat__mic--recording {
-  background: #ed4014;
+  background: linear-gradient(160deg, #d47066, var(--color-danger, #C45F55));
   animation: mic-pulse 1.2s ease-in-out infinite;
 }
 
-.mobile-chat__mic-pulse {
-  display: inline-block;
-  animation: blink 0.6s ease-in-out infinite;
+/* 录音时向外扩散的呼吸光环 */
+.mobile-chat__mic--recording::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(196, 95, 85, 0.6);
+  animation: mic-ring 1.6s ease-out infinite;
+  pointer-events: none;
 }
 
 @keyframes mic-pulse {
-  0%, 100% { box-shadow: 0 3px 10px rgba(237, 64, 20, 0.4); }
-  50%      { box-shadow: 0 3px 20px rgba(237, 64, 20, 0.7); }
+  0%, 100% { box-shadow: 0 3px 10px rgba(196, 95, 85, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.25); }
+  50%      { box-shadow: 0 3px 20px rgba(196, 95, 85, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.25); }
 }
 
-@keyframes blink {
-  0%, 100% { opacity: 1; }
-  50%      { opacity: 0.3; }
+@keyframes mic-ring {
+  0% {
+    transform: scale(1);
+    opacity: 0.8;
+  }
+  100% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
 }
 
 /* 音量条 */
@@ -480,13 +661,13 @@ onMounted(() => {
   width: 52px;
   height: 4px;
   border-radius: 2px;
-  background: rgba(237, 64, 20, 0.2);
+  background: rgba(196, 95, 85, 0.2);
   overflow: hidden;
 }
 
 .mobile-chat__level-bar {
   height: 100%;
-  background: #ed4014;
+  background: var(--color-danger, #C45F55);
   border-radius: 2px;
   transition: width 0.08s linear;
 }
@@ -504,16 +685,17 @@ onMounted(() => {
   min-width: 0;
   padding: 10px 14px;
   border-radius: 999px;
-  border: 1px solid #ebedf0;
-  background: #f7f8fa;
+  border: 1px solid var(--color-border, #E8E8E2);
+  background: var(--color-bg, #F7F6F2);
   font-size: 14px;
+  color: var(--color-text, #303A35);
   outline: none;
   transition: border-color 0.2s, background 0.2s;
 }
 
 .mobile-chat__text-input:focus {
-  border-color: #1989fa;
-  background: #fff;
+  border-color: var(--color-primary, #526F61);
+  background: var(--color-surface, #fff);
 }
 
 .mobile-chat__text-input:disabled {
@@ -525,7 +707,7 @@ onMounted(() => {
   padding: 10px 16px;
   border-radius: 999px;
   border: none;
-  background: #1989fa;
+  background: var(--color-primary, #526F61);
   color: #fff;
   font-size: 14px;
   cursor: pointer;
@@ -533,11 +715,119 @@ onMounted(() => {
 }
 
 .mobile-chat__send:active {
-  background: #0f6dd8;
+  background: var(--color-primary-hover, #425C50);
 }
 
 .mobile-chat__send:disabled {
-  background: #c8c9cc;
+  background: #C8CBC7;
   cursor: not-allowed;
+}
+
+/* ===== 桌面：左侧数字人舞台 + 右侧聊天面板 ===== */
+@media (min-width: 960px) {
+  .mobile-chat {
+    display: grid;
+    grid-template-columns: 360px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      'stage list'
+      'stage error'
+      'stage input';
+    height: calc(100vh - 64px - 84px);
+    min-height: 560px;
+    max-width: 1080px;
+    margin: 0 auto;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+  }
+
+  .mobile-chat__header {
+    grid-area: stage;
+    position: static;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 18px;
+    padding: 40px 28px;
+    text-align: center;
+    color: var(--color-text);
+    border-right: 1px solid var(--color-border);
+    background:
+      radial-gradient(circle at 50% 8%, rgba(82, 111, 97, 0.14) 0%, transparent 58%),
+      linear-gradient(180deg, #F5F8F5 0%, #E9EFEA 100%);
+    box-shadow: none;
+  }
+
+  .mobile-chat__avatar-wrap {
+    order: -1;
+    width: 250px;
+    height: 281px;
+    border-radius: var(--radius-md);
+    border: 1px solid #D6E1D9;
+    background: rgba(255, 255, 255, 0.65);
+  }
+
+  .mobile-chat__meta {
+    flex: 0;
+    align-items: center;
+    gap: 4px;
+  }
+  .mobile-chat__name {
+    font-family: var(--font-serif);
+    font-size: 20px;
+    color: var(--color-text);
+  }
+  .mobile-chat__status {
+    font-size: 13px;
+    color: var(--color-text-2);
+    opacity: 1;
+  }
+  .mobile-chat__engine {
+    font-size: 11px;
+    color: var(--color-text-3);
+    opacity: 1;
+  }
+
+  .mobile-chat__stage-hint {
+    display: block;
+    margin: 0;
+    max-width: 240px;
+    font-size: 12px;
+    line-height: 1.7;
+    color: var(--color-text-2);
+  }
+
+  .mobile-chat__stop {
+    border-color: rgba(196, 95, 85, 0.45);
+    background: rgba(196, 95, 85, 0.08);
+    color: var(--color-danger);
+  }
+
+  .mobile-chat__list {
+    grid-area: list;
+    padding: 24px 28px;
+    background: var(--color-bg);
+  }
+
+  .mobile-chat__bubble {
+    max-width: 70%;
+  }
+
+  .mobile-chat__error {
+    grid-area: error;
+    margin: 0 28px 10px;
+  }
+
+  .mobile-chat__input {
+    grid-area: input;
+    position: static;
+    padding: 14px 24px 16px;
+  }
+
+  .mobile-chat__level {
+    left: 24px;
+  }
 }
 </style>

@@ -29,5 +29,10 @@ logs/
 .venv/
 __pycache__/
 
-# 知识库上传文件
-uploads/
+# 知识库上传文件（运行时上传，不入库）
+uploads/*
+# 例外：首页轮播与景点图片由前端 /uploads 直接引用，必须随仓库分发
+!uploads/home/
+!uploads/home/*.jpg
+!uploads/poi/
+!uploads/poi/*.jpg

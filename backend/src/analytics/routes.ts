@@ -16,6 +16,12 @@ import { ErrorCodeEnum } from '../common/errorCodes.js';
 import { createLogger } from '../common/logger.js';
 import { config } from '../config.js';
 import { getRedisClient, getSubscriberClient } from '../common/redis.js';
+import {
+  buildUserProfile,
+  getRealtimeFeature,
+  listTrackedUserIds,
+} from './profileService.js';
+import { findUserById } from '../services/authDb.js';
 
 const log = createLogger('analytics');
 
@@ -35,7 +41,7 @@ let statsSubscriber: Redis | null = null;
  *   从而让 Tomcat 多节点部署时大屏也能收到同一个数据源
  * - Redis 不可用：退化为原有逻辑，仅当本机有客户端时本地计算并广播
  */
-export async function startAnalyticsPush(): Promise<void> {
+export async function startAnalyticsPush(): Promise<void> {// 启动大屏统计推送
   if (pushTimer) return;
 
   if (getRedisClient()) {
@@ -44,7 +50,7 @@ export async function startAnalyticsPush(): Promise<void> {
       statsSubscriber = subscriber;
       await subscriber.subscribe(config.redis.statsChannel);
       subscriber.on('message', (channel, message) => {
-        if (channel !== config.redis.statsChannel) return;
+        if (channel !== config.redis.statsChannel) return;// 过滤非统计消息
         try {
           sseBroker.broadcast('stats', JSON.parse(message));
         } catch (error) {
@@ -58,7 +64,7 @@ export async function startAnalyticsPush(): Promise<void> {
   }
 
   pushTimer = setInterval(() => {
-    void pushStats();
+    void pushStats();// 每 5 秒推送一次统计数据,执行统计推送
   }, PUSH_INTERVAL);
 }
 
@@ -101,8 +107,8 @@ async function pushStats(): Promise<void> {
   }
 
   try {
-    if (!(await isPushLeader(redis))) return;
-    const stats = await computeStats();
+    if (!(await isPushLeader(redis))) return;// 仅抢到锁的节点算统计并 publish,竞争分布式锁
+    const stats = await computeStats();// 计算统计数据
     await redis.publish(config.redis.statsChannel, JSON.stringify(stats));
   } catch (error) {
     log.ERROR(`统计推送失败: ${String(error)}`);
@@ -134,15 +140,27 @@ async function isPushLeader(redis: Redis): Promise<boolean> {
  * 埋点采集：接收前端上报的交互日志，做情感分析后存入 MySQL
  */
 router.post('/log', async (req: Request, res: Response) => {
-  const { userId, message, response, scenicSpot } = req.body || {};
+  const { userId, message, response, scenicSpot, userRating } = req.body || {};
 
   if (!userId || !message) {
     res.status(400).json({ code: ErrorCodeEnum.INVALID_PARAM, message: 'userId 和 message 不能为空' });
     return;
   }
 
-  // 情感分析
-  const { score, label } = analyzeSentiment(message);
+  // 用户显式好评/差评优先，跳过词典分析
+  let score: number;
+  let label: 'positive' | 'neutral' | 'negative';
+  let model: string;
+  if (userRating === 'positive' || userRating === 'negative') {
+    label = userRating;
+    score = userRating === 'positive' ? 0.8 : -0.8;
+    model = 'user-explicit';
+  } else {
+    const s = analyzeSentiment(message);
+    score = s.score;
+    label = s.label;
+    model = 'lexicon-v1';
+  }
 
   // 写 MySQL interaction_log + sentiment_data
   const insertResult = await executeWrite<{ insertId: number }>(
@@ -152,7 +170,7 @@ router.post('/log', async (req: Request, res: Response) => {
   );
   await executeWrite(
     `INSERT INTO sentiment_data (log_id, score, label, model) VALUES (?, ?, ?, ?)`,
-    [insertResult.insertId, score, label, 'lexicon-v1']
+    [insertResult.insertId, score, label, model]
   );
 
   res.json({
@@ -517,6 +535,74 @@ router.get('/behaviors/active-hours', async (_req: Request, res: Response) => {
 });
 
 // =============================================================================
+// 用户画像接口（基于 operation_log 前端埋点聚合）
+// =============================================================================
+
+/**
+ * GET /api/v1/analytics/users
+ * 有埋点数据的用户列表（按事件数倒序），供大屏画像 Tab 选择
+ */
+router.get('/users', async (_req: Request, res: Response) => {
+  try {
+    const users = await listTrackedUserIds(30);
+    const enriched = await Promise.all(
+      users.map(async (user) => {
+        const u = await findUserById(user.userId);
+        return {
+          userId: user.userId,
+          username: u?.username ?? null,
+          nickname: u?.nickname ?? null,
+          eventCount: user.eventCount,
+          lastActive: user.lastActive,
+        };
+      })
+    );
+    res.json({
+      code: 0,
+      message: 'ok',
+      data: enriched,
+    });
+  } catch (error) {
+    log.ERROR(`用户列表查询失败: ${String(error)}`);
+    res.status(500).json({ code: ErrorCodeEnum.INTERNAL_ERROR, message: '用户列表查询失败' });
+  }
+});
+
+/**
+ * GET /api/v1/analytics/users/profile?userId=1&days=7
+ * 单个用户的行为画像：五类行为计数、平均停留、活跃时段、偏好对象、标签
+ */
+router.get('/users/profile', async (req: Request, res: Response) => {
+  try {
+    const userId = Number(req.query.userId);
+    if (!Number.isFinite(userId) || userId < 0) {
+      res.status(400).json({ code: ErrorCodeEnum.INVALID_PARAM, message: 'userId 无效' });
+      return;
+    }
+    const days = Math.min(30, Math.max(1, Number(req.query.days) || 7));
+
+    const profile = await buildUserProfile(userId, days);
+    // 最近 5 分钟实时特征由定时任务写入 Redis，这里只读缓存
+    const realtime = await getRealtimeFeature(userId);
+    const u = await findUserById(userId);
+
+    res.json({
+      code: 0,
+      message: 'ok',
+      data: {
+        ...profile,
+        username: u?.username ?? null,
+        nickname: u?.nickname ?? null,
+        realtime: realtime ?? { available: false },
+      },
+    });
+  } catch (error) {
+    log.ERROR(`用户画像聚合失败: ${String(error)}`);
+    res.status(500).json({ code: ErrorCodeEnum.INTERNAL_ERROR, message: '用户画像聚合失败' });
+  }
+});
+
+// =============================================================================
 // 推荐铺垫接口（规则版，基于 operation_log 聚合）
 // =============================================================================
 
@@ -542,15 +628,16 @@ router.get('/recommend/related-pois', async (req: Request, res: Response) => {
        FROM operation_log o
        LEFT JOIN poi p ON p.id = CAST(SUBSTRING_INDEX(SUBSTRING_INDEX(o.api_path, '/poi/', -1), '?', 1) AS UNSIGNED)
        WHERE o.api_path LIKE '%/poi/%'
+         AND o.api_path REGEXP '/poi/[0-9]' -- 排除 /poi/list 这类非数字路径，否则 CAST 成 0 会造出幽灵景点
          AND o.http_method = 'GET'
          AND o.trace_id IN (
-           SELECT DISTINCT trace_id FROM operation_log
+           SELECT DISTINCT trace_id FROM operation_log -- 内层查询：筛选出访问该 poi 的 traceId
            WHERE api_path LIKE '%/poi/%'
              AND http_method = 'GET'
              AND CAST(SUBSTRING_INDEX(SUBSTRING_INDEX(api_path, '/poi/', -1), '?', 1) AS UNSIGNED) = ?
          )
        GROUP BY poi_id, p.name
-       HAVING poi_id <> ?
+       HAVING poi_id <> ? -- 排除当前 poi 自身
        ORDER BY co_visit_count DESC
        LIMIT ?`,
       [poiId, poiId, limit]

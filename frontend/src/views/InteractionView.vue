@@ -237,7 +237,7 @@ onMounted(() => {
   font-size: 26px;
   font-weight: 600;
   letter-spacing: 0.5px;
-  color: #eef6ff;
+  color: var(--color-text);
 }
 
 .interaction-page__subtitle {
@@ -270,7 +270,7 @@ onMounted(() => {
   margin: 0;
   font-size: 18px;
   font-weight: 600;
-  color: #eaf4ff;
+  color: var(--color-text);
 }
 
 .interaction__status {

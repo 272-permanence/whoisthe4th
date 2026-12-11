@@ -18,7 +18,7 @@ import { executeRead } from '../analytics/db.js';
 import { ErrorCodeEnum } from '../common/errorCodes.js';
 import { createLogger } from '../common/logger.js';
 import { saveErrorLog, saveOperationLog } from '../services/logService.js';
-import { requireAuth, requireRole } from './authGuard.js';
+import { requireAuth, requireRole } from '../middleware/auth.js';
 
 const log = createLogger('logs');
 const router = Router();
@@ -53,11 +53,14 @@ router.post('/operation', async (req: Request, res: Response) => {
     }
     const action = clip(body.action, 32) ?? 'click';
     const pagePath = clip(body.pagePath, MAX_PATH) ?? '/';
+    const parsedUserId = body.userId === null || body.userId === undefined || body.userId === ''
+      ? NaN
+      : Number(body.userId);
 
     // 写入队列（Redis 不可用时内部自动降级直写 MySQL），失败不影响响应
     await saveOperationLog({
       trace_id: req.traceId ?? 'unknown',
-      user_id: typeof body.userId === 'number' || typeof body.userId === 'string' ? Number(body.userId) || null : null,
+      user_id: Number.isFinite(parsedUserId) ? parsedUserId : null,
       api_path: pagePath,
       http_method: 'CLICK',
       request_params: {
@@ -111,7 +114,7 @@ router.post('/error', async (req: Request, res: Response) => {
 // ============================ 日志查询（管理员） ============================
 
 // 以下查询接口都需要管理员权限
-router.use(requireAuth, requireRole(['admin']));
+router.use(requireAuth, requireRole('admin'));
 
 // ============================ 工具函数 ============================
 
@@ -318,7 +321,7 @@ router.get('/trace/:traceId', async (req: Request, res: Response) => {
       return;
     }
 
-    const [operations, errors, logins] = await Promise.all([
+    const [operations, errors, logins] = await Promise.all([// 并行查询三类日志
       executeRead<Record<string, unknown>[]>(
         `SELECT * FROM operation_log WHERE trace_id = ? ORDER BY created_at ASC`,
         [traceId]
@@ -334,7 +337,7 @@ router.get('/trace/:traceId', async (req: Request, res: Response) => {
     ]);
 
     // 合并后按 created_at 排序
-    type TimelineItem = Record<string, unknown> & { log_type: string };
+    type TimelineItem = Record<string, unknown> & { log_type: string }; // 合并后的日志项，包含日志类型
     const timeline: TimelineItem[] = [
       ...operations.map((r) => ({ ...r, log_type: 'operation' } as TimelineItem)),
       ...errors.map((r) => ({ ...r, log_type: 'error' } as TimelineItem)),

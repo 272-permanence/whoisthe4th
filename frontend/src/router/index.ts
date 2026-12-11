@@ -1,20 +1,19 @@
 /**
  * @file 前端路由配置
  * @author 第八组（成员D · 全组前端地基 + 成员C AdminLayout 重构 + 成员B POI/导航路由）
- * @date 2026-11-10（合并 D analytics + C rbac + B stash 后的统一版本）
+ * @date 2026-12-01（双端站点外壳收编游客页）
  * @description
- *   - TabBar 内页面：/home /interaction /lost-found /profile 挂在 MobileLayout 下
- *   - 独立移动端页面：/lost-found/publish /routes /routes/:id
- *   - PC 端独立页面：/qa /dashboard
- *   - AdminLayout 嵌套：/admin → dashboard / content / products / kb / users
- *   - 导航相关（成员B）：等 stash pop 时加 /pois /navigate
+ *   - 游客页（首页/AI导览/攻略/失物招领/我的/商品/景点/导航/客服）统一挂在 MobileLayout 下，
+ *     MobileLayout 按视口宽度切换“桌面顶部导航 / 移动底部 TabBar”，路径保持不变
+ *   - PC 端独立页面：/qa /interact /dashboard
+ *   - AdminLayout 嵌套：/admin → dashboard / content / products / kb / users / search
  *   - 路由守卫：统一用 userStore（成员D），逻辑来自成员C（真跳 login 不是 console.warn）
  */
 import { createRouter, createWebHistory } from 'vue-router';
 import { useUserStore } from '../stores/user';
 
 const routes = [
-  // ============ 移动端 TabBar 嵌套路由（成员D） ============
+  // ============ 站点外壳（桌面顶部导航 / 移动 TabBar） ============
   {
     path: '/',
     component: () => import('../layouts/MobileLayout.vue'),
@@ -45,44 +44,130 @@ const routes = [
         component: () => import('../views/mobile/ProfilePage.vue'),
         meta: { title: '我的', requiresAuth: true },
       },
+
+      // 失物招领发布页（成员D，非 Tab 页面）
+      {
+        path: 'lost-found/publish',
+        name: 'lost-found-publish',
+        component: () => import('../views/mobile/LostFoundPublish.vue'),
+        meta: { title: '发布失物招领' },
+      },
+
+      // 失物招领详情页（成员D）—— 必须放在 publish 之后，避免 :id 吃掉 publish
+      {
+        path: 'lost-found/:id',
+        name: 'lost-found-detail',
+        component: () => import('../views/mobile/LostFoundDetail.vue'),
+        meta: { title: '失物招领详情' },
+      },
+
+      // 客服聊天（用户端）
+      {
+        path: 'cs',
+        name: 'customer-service',
+        component: () => import('../views/mobile/CustomerService.vue'),
+        meta: { title: '在线客服', public: true },
+      },
+
+      // 游玩攻略（成员D）
+      {
+        path: 'routes',
+        name: 'guide-list',
+        component: () => import('../views/mobile/GuideList.vue'),
+        meta: { title: '游玩攻略' },
+      },
+      {
+        path: 'routes/:id',
+        name: 'guide-detail',
+        component: () => import('../views/mobile/GuideDetail.vue'),
+        meta: { title: '路线详情' },
+      },
+
+      // CMS 内容页（内容管理后台维护，公告 + 景点文案）
+      {
+        path: 'announcements',
+        name: 'announcement-list',
+        component: () => import('../views/mobile/AnnouncementList.vue'),
+        meta: { title: '景区公告' },
+      },
+      {
+        path: 'scenic-articles',
+        name: 'scenic-article-list',
+        component: () => import('../views/mobile/ScenicArticleList.vue'),
+        meta: { title: '景点文案' },
+      },
+
+      // 商品（成员C 用户端：/shop 为准，/products 保留兼容）
+      {
+        path: 'shop/:id',
+        name: 'shop-detail',
+        component: () => import('../views/mobile/ProductDetail.vue'),
+        meta: { title: '商品详情' },
+      },
+      {
+        path: 'shop',
+        name: 'shop-list',
+        component: () => import('../views/mobile/ProductListPage.vue'),
+        meta: { title: '特色商品' },
+      },
+      // 兼容旧链接：首页快捷入口「特色商品」与首页商品卡片仍用 /products
+      { path: 'products', redirect: '/shop' },
+      { path: 'products/:id', redirect: (to: any) => `/shop/${to.params.id}` },
+
+      // 商品支付（成员D · mock 支付链路：确认订单 → 模拟收银台 → 支付结果 → 我的订单）
+      {
+        path: 'checkout/:productId',
+        name: 'checkout',
+        component: () => import('../views/mobile/CheckoutPage.vue'),
+        meta: { title: '确认订单' },
+      },
+      {
+        path: 'pay/:orderNo',
+        name: 'cashier',
+        component: () => import('../views/mobile/MockCashier.vue'),
+        meta: { title: '收银台' },
+      },
+      {
+        path: 'pay-result/:orderNo',
+        name: 'pay-result',
+        component: () => import('../views/mobile/PayResult.vue'),
+        meta: { title: '支付结果' },
+      },
+      {
+        path: 'orders',
+        name: 'order-list',
+        component: () => import('../views/mobile/OrderList.vue'),
+        meta: { title: '我的订单' },
+      },
+      {
+        path: 'favorites',
+        name: 'favorites',
+        component: () => import('../views/mobile/FavoritesPage.vue'),
+        meta: { title: '我的收藏' },
+      },
+      // 全站搜索已下线：搜索改为各业务页内既有搜索入口（后端智能检索）+ 后台「搜索与深分页」
+
+      // 导航相关（成员B）
+      {
+        path: 'pois',
+        name: 'poi-list',
+        component: () => import('../views/PoiList.vue'),
+        meta: { title: '景点导览' },
+      },
+      {
+        path: 'pois/:id',
+        name: 'poi-detail',
+        component: () => import('../views/mobile/PoiDetail.vue'),
+        meta: { title: '景点详情' },
+      },
+      {
+        path: 'navigate',
+        name: 'navigate',
+        component: () => import('../views/Navigate.vue'),
+        meta: { title: 'AI 导航' },
+      },
     ],
   },
-
-  // ============ 失物招领发布页（成员D，非 Tab 页面） ============
-  {
-    path: '/lost-found/publish',
-    name: 'lost-found-publish',
-    component: () => import('../views/mobile/LostFoundPublish.vue'),
-    meta: { title: '发布失物招领' },
-  },
-
-  // ============ 游玩攻略（成员D，独立移动端页面） ============
-  {
-    path: '/routes',
-    name: 'guide-list',
-    component: () => import('../views/mobile/GuideList.vue'),
-    meta: { title: '游玩攻略' },
-  },
-  {
-    path: '/routes/:id',
-    name: 'guide-detail',
-    component: () => import('../views/mobile/GuideDetail.vue'),
-    meta: { title: '路线详情' },
-  },
-
-  // ============ 导航相关（成员B，等 stash pop 时补完组件再加） ============
-  // {
-  //   path: '/pois',
-  //   name: 'poi-list',
-  //   component: () => import('../views/PoiList.vue'),
-  //   meta: { title: '景点列表' },
-  // },
-  // {
-  //   path: '/navigate',
-  //   name: 'navigate',
-  //   component: () => import('../views/Navigate.vue'),
-  //   meta: { title: '导航前往' },
-  // },
 
   // ============ PC 端独立页面 ============
   {
@@ -104,24 +189,18 @@ const routes = [
     meta: { title: '运营大屏', requiresAuth: true },
   },
 
-  // ============ 登录页（成员C） ============
-  {
-    path: '/pois',
-    name: 'poi-list',
-    component: () => import('../views/PoiList.vue'),
-    meta: { title: '景点导览' }
-  },
-  {
-    path: '/navigate',
-    name: 'navigate',
-    component: () => import('../views/Navigate.vue'),
-    meta: { title: 'AI 导航' }
-  },
+  // ============ 登录相关（成员C） ============
   {
     path: '/login',
     name: 'login',
     component: () => import('../views/Login.vue'),
     meta: { public: true, title: '登录' },
+  },
+  {
+    path: '/sso-callback',
+    name: 'sso-callback',
+    component: () => import('../views/Login.vue'),
+    meta: { public: true, title: 'SSO 回调' },
   },
 
   // ============ Admin 后台（成员C，完整嵌套 + 多了 products/users） ============
@@ -159,6 +238,30 @@ const routes = [
         name: 'admin-users',
         component: () => import('../views/admin/UserAdmin.vue'),
         meta: { title: '用户管理' },
+      },
+      {
+        path: 'cs',
+        name: 'admin-cs',
+        component: () => import('../views/admin/CsWorkbench.vue'),
+        meta: { title: '客服工作台' },
+      },
+      {
+        path: 'data-board',
+        name: 'admin-data-board',
+        component: () => import('../views/Dashboard.vue'),
+        meta: { title: '数据看板' },
+      },
+      {
+        path: 'logs',
+        name: 'admin-logs',
+        component: () => import('../views/admin/LogCenter.vue'),
+        meta: { title: '日志中心' },
+      },
+      {
+        path: 'search',
+        name: 'admin-search',
+        component: () => import('../views/admin/SearchAdmin.vue'),
+        meta: { title: '搜索与深分页' },
       },
     ],
   },
