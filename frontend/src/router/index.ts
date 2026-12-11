@@ -53,6 +53,14 @@ const routes = [
         meta: { title: '发布失物招领' },
       },
 
+      // 失物招领详情页（成员D）—— 必须放在 publish 之后，避免 :id 吃掉 publish
+      {
+        path: 'lost-found/:id',
+        name: 'lost-found-detail',
+        component: () => import('../views/mobile/LostFoundDetail.vue'),
+        meta: { title: '失物招领详情' },
+      },
+
       // 客服聊天（用户端）
       {
         path: 'cs',

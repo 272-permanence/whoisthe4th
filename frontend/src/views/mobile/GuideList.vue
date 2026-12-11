@@ -12,6 +12,12 @@ import { fetchRoutes, type RouteSummary } from '../../api/guide';
 import { trackAutoBind } from '../../utils/track';
 
 const router = useRouter();
+
+/** 有历史才后退，否则回首页 */
+function goBack(): void {
+  if (window.history.length > 1) router.back();
+  else router.replace('/home');
+}
 const routes = ref<RouteSummary[]>([]);
 const loading = ref(true);
 
@@ -47,6 +53,11 @@ onMounted(() => {
 
 <template>
   <div class="guide-list">
+    <div class="back-bar">
+      <button class="back-btn" type="button" @click="goBack">
+        <van-icon name="arrow-left" /> 返回
+      </button>
+    </div>
     <header class="page-head">
       <div>
         <p class="page-kicker">GUIDE ROUTES</p>
@@ -232,5 +243,18 @@ onMounted(() => {
   .page-head h1 {
     font-size: 22px;
   }
+}
+.back-bar { padding-bottom: 8px; }
+.back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 13px;
+  cursor: pointer;
 }
 </style>

@@ -16,6 +16,12 @@ import {
 import { useUserStore } from '../../stores/user';
 
 const router = useRouter();
+
+/** 有历史才后退，否则回我的页面 */
+function goBack(): void {
+  if (window.history.length > 1) router.back();
+  else router.replace('/profile');
+}
 const userStore = useUserStore();
 const favorites = ref<HomeProduct[]>([]);
 const loading = ref(true);
@@ -58,7 +64,7 @@ onMounted(load);
 
 <template>
   <div class="fav-page">
-    <button class="back-btn" type="button" @click="router.back()">
+    <button class="back-btn" type="button" @click="goBack">
       <van-icon name="arrow-left" /> 返回
     </button>
 

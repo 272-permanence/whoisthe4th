@@ -13,6 +13,12 @@ import { createLostFound, type LostFoundCreateInput } from '../../api';
 
 const router = useRouter();
 
+/** 有历史才后退，否则回失物招领列表 */
+function goBack(): void {
+  if (window.history.length > 1) router.back();
+  else router.replace('/lost-found');
+}
+
 const form = reactive<LostFoundCreateInput>({
   type: 'found',
   category: 'other',
@@ -23,6 +29,18 @@ const form = reactive<LostFoundCreateInput>({
   publisher_name: '',
   image_url: '',
 });
+
+/** 当前登录用户标识，写入 user_id 供「我的发布」过滤 */
+function currentUserId(): string {
+  try {
+    const raw = localStorage.getItem('user');
+    if (!raw) return '';
+    const u = JSON.parse(raw) as { id?: number | string; username?: string };
+    return u?.id != null ? String(u.id) : (u?.username ?? '');
+  } catch {
+    return '';
+  }
+}
 
 const categoryPickerColumns = [
   { text: '证件', value: 'card' },
@@ -85,7 +103,13 @@ async function onSubmit() {
   submitting.value = true;
   showLoadingToast({ message: '提交中...', forbidClick: true });
   try {
-    await createLostFound({ ...form, title: form.title.trim(), description: form.description?.trim() });
+    await createLostFound({
+      ...form,
+      title: form.title.trim(),
+      description: form.description?.trim(),
+      // 记录发布人标识，供「我的发布」按用户过滤
+      user_id: currentUserId() || undefined,
+    });
     closeToast();
     showToast('发布成功');
     setTimeout(() => {
@@ -104,7 +128,7 @@ async function onSubmit() {
 <template>
   <div class="publish-page">
     <header class="page-head">
-      <button class="back-link" type="button" @click="router.back()">‹ 返回列表</button>
+      <button class="back-link" type="button" @click="goBack">‹ 返回列表</button>
       <p class="page-kicker">PUBLISH</p>
       <h1>发布失物招领</h1>
       <p class="page-sub">写清物品特征与联系方式，方便失主或拾获者联系你</p>

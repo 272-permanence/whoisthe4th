@@ -6,10 +6,18 @@
  * @date 2026-12-08
  */
 import { ref, onMounted } from 'vue';
+import { useRouter } from 'vue-router';
 import { showToast, showLoadingToast, closeToast } from 'vant';
 import { listPublishedContent, resolveImageUrl, type ContentItem } from '../../api/content';
 
+const router = useRouter();
 const articles = ref<ContentItem[]>([]);
+
+/** 有历史才后退，否则回首页 */
+function goBack(): void {
+  if (window.history.length > 1) router.back();
+  else router.replace('/home');
+}
 const loading = ref(true);
 
 /** 加载已发布景点文案 */
@@ -30,6 +38,11 @@ onMounted(load);
 
 <template>
   <div class="content-list">
+    <div class="back-bar">
+      <button class="back-btn" type="button" @click="goBack">
+        <van-icon name="arrow-left" /> 返回
+      </button>
+    </div>
     <header class="page-head">
       <div>
         <p class="page-kicker">SCENIC STORIES</p>
@@ -162,5 +175,18 @@ onMounted(load);
   .article-list {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+.back-bar { padding-bottom: 8px; }
+.back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 13px;
+  cursor: pointer;
 }
 </style>

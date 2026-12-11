@@ -8,12 +8,18 @@
 import { ref, onMounted, computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { showToast, showLoadingToast, closeToast } from 'vant';
-import { fetchRouteDetail, type RouteDetail } from '../../api/guide';
+import { fetchRouteDetail, type RouteDetail, type PoiStep } from '../../api/guide';
 import { trackAutoBind, trackClick } from '../../utils/track';
 import Avatar from '../../components/common/Avatar.vue';
 
 const route = useRoute();
 const router = useRouter();
+
+/** 有历史才后退，否则回攻略列表 */
+function goBack(): void {
+  if (window.history.length > 1) router.back();
+  else router.replace('/routes');
+}
 const detail = ref<RouteDetail | null>(null);
 const loading = ref(true);
 
@@ -48,19 +54,18 @@ async function load() {
   }
 }
 
-/** 点击景点 → 跳到导航 */
-function goNavigateToPoi(poiName: string) {
-  trackClick('guide-detail-navigate-poi', 'guide-detail', { poiName });
-  router.push({ path: '/navigate', query: { target: poiName } });
+/** 点击景点 → 跳到导航（Navigate 页用 dest=景点ID 识别终点） */
+function goNavigateToPoi(step: PoiStep) {
+  trackClick('guide-detail-navigate-poi', 'guide-detail', { poiName: step.name });
+  router.push({ path: '/navigate', query: { dest: String(step.poi_id) } });
 }
 
-/** 开始整条路线的导航：起点=第一个景点，终点=最后一个景点 */
+/** 开始整条路线的导航：Navigate 页支持终点参数，取路线最后一个景点 */
 function startFullNavigation() {
   if (!detail.value || detail.value.steps.length === 0) return;
   trackClick('guide-detail-start-navigate', 'guide-detail', { routeId: detail.value.id });
-  const first = detail.value.steps[0].name;
-  const last = detail.value.steps[detail.value.steps.length - 1].name;
-  router.push({ path: '/navigate', query: { start: first, end: last, routeId: String(detail.value.id) } });
+  const last = detail.value.steps[detail.value.steps.length - 1];
+  router.push({ path: '/navigate', query: { dest: String(last.poi_id), routeId: String(detail.value.id) } });
 }
 
 onMounted(() => { load(); trackAutoBind(); });
@@ -75,7 +80,7 @@ onMounted(() => { load(); trackAutoBind(); });
         <span class="guide-detail__avatar-name">小导 · 数字人</span>
         <span class="guide-detail__avatar-tip">正在查看路线：{{ detail.name }}</span>
       </div>
-      <button class="back-link" type="button" @click="router.back()">‹ 返回攻略</button>
+      <button class="back-link" type="button" @click="goBack">‹ 返回攻略</button>
     </div>
 
     <!-- 路线头部 -->
@@ -105,7 +110,7 @@ onMounted(() => { load(); trackAutoBind(); });
         :key="step.poi_id"
         class="step-item"
         :data-track="`poi-step:${step.poi_id}`"
-        @click="goNavigateToPoi(step.name)"
+        @click="goNavigateToPoi(step)"
       >
         <div class="step-seq">{{ step.seq }}</div>
         <div class="step-body">

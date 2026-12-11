@@ -11,6 +11,12 @@ import { showToast } from 'vant';
 import { fetchMyOrders, type Order, type OrderStatus } from '../../api/order';
 
 const router = useRouter();
+
+/** 有历史才后退，否则回我的页面 */
+function goBack(): void {
+  if (window.history.length > 1) router.back();
+  else router.replace('/profile');
+}
 const orders = ref<Order[]>([]);
 const loading = ref(true);
 
@@ -44,7 +50,7 @@ onMounted(load);
 
 <template>
   <div class="order-page">
-    <button class="back-btn" type="button" @click="router.back()">
+    <button class="back-btn" type="button" @click="goBack">
       <van-icon name="arrow-left" /> 返回
     </button>
 

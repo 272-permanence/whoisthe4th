@@ -7,12 +7,28 @@
  * @date 2026-10-27（2026-12-01 双端视觉改版）
  */
 import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { showToast, showConfirmDialog } from 'vant';
 import { getLostFoundList, updateLostFoundStatus, deleteLostFound, type LostFoundItem } from '../../api';
 import { matchedFragment, safeHighlight, searchApi, suggestApi, type SearchHit, type SearchResult } from '../../api/search';
 
 const router = useRouter();
+const route = useRoute();
+
+/** 「我的发布」模式：/lost-found?mine=1 只看当前登录用户发布的记录 */
+const mineMode = computed(() => route.query.mine === '1');
+
+/** 当前登录用户标识（发布时写入 user_id） */
+function currentUserId(): string {
+  try {
+    const raw = localStorage.getItem('user');
+    if (!raw) return '';
+    const u = JSON.parse(raw) as { id?: number | string; username?: string };
+    return u?.id != null ? String(u.id) : (u?.username ?? '');
+  } catch {
+    return '';
+  }
+}
 
 // 当前选中的类型
 const activeType = ref<'lost' | 'found' | ''>('');
@@ -130,7 +146,8 @@ const refreshing = ref(false);
 const queryParams = computed(() => {
   const p: Record<string, unknown> = {
     page: page.value,
-    size: pageSize,
+    // 「我的发布」一次性拉足够多条，前端按 user_id 过滤
+    size: mineMode.value ? 100 : pageSize,
   };
   if (activeType.value) p.type = activeType.value;
   if (filters.value.category) p.category = filters.value.category;
@@ -152,8 +169,11 @@ async function loadList(reset = false) {
 
   try {
     const res = await getLostFoundList(queryParams.value);
-    const newItems = res.list;
-    total.value = res.pagination.total;
+    const uid = currentUserId();
+    const newItems = mineMode.value
+      ? res.list.filter((it) => !!uid && it.user_id === uid)
+      : res.list;
+    total.value = mineMode.value ? newItems.length : res.pagination.total;
 
     if (reset) {
       list.value = newItems;
@@ -161,7 +181,7 @@ async function loadList(reset = false) {
       list.value.push(...newItems);
     }
 
-    if (list.value.length >= total.value) {
+    if (mineMode.value || list.value.length >= total.value) {
       finished.value = true;
     } else {
       page.value += 1;
@@ -457,7 +477,7 @@ onBeforeUnmount(() => {
         <div class="list-grid">
           <van-swipe-cell v-for="row in displayRows" :key="row.item.id" class="lf-swipe">
             <!-- 卡片 -->
-            <div class="lf-card" @click="$emit('detail', row.item)">
+            <div class="lf-card" @click="router.push(`/lost-found/${row.item.id}`)">
               <div v-if="row.item.image_url" class="lf-card__img">
                 <img :src="row.item.image_url" alt="" />
               </div>

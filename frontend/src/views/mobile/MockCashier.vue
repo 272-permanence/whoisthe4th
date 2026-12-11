@@ -15,6 +15,12 @@ import { trackClick } from '../../utils/track';
 
 const route = useRoute();
 const router = useRouter();
+
+/** 有历史才后退，否则回订单列表 */
+function goBack(): void {
+  if (window.history.length > 1) router.back();
+  else router.replace('/orders');
+}
 const order = ref<Order | null>(null);
 const payMethod = ref<'wechat' | 'alipay'>('wechat');
 const paying = ref(false);
@@ -106,7 +112,7 @@ onMounted(load);
 
 <template>
   <div class="cashier-page">
-    <button class="back-btn" type="button" @click="router.back()">
+    <button class="back-btn" type="button" @click="goBack">
       <van-icon name="arrow-left" /> 返回
     </button>
 

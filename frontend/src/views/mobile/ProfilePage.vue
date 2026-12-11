@@ -47,7 +47,7 @@ const menuGroups = computed<MenuGroup[]>(() => [
     items: [
       { icon: 'shop-o', label: '文创商城', desc: '景区周边好物', onClick: () => router.push('/products') },
       { icon: 'star-o', label: '我的收藏', desc: '收藏的文创好物', onClick: () => router.push('/favorites') },
-      { icon: 'location-o', label: '我的发布', desc: '失物招领 / 寻亲', onClick: () => showToast('功能开发中') },
+      { icon: 'location-o', label: '我的发布', desc: '查看我发布的失物招领', onClick: () => router.push('/lost-found?mine=1') },
       { icon: 'orders-o', label: '我的订单', desc: '商品购买记录', onClick: () => router.push('/orders') },
     ],
   },

@@ -15,6 +15,12 @@ import { trackClick } from '../../utils/track';
 
 const route = useRoute();
 const router = useRouter();
+
+/** 有历史才后退，否则回商品列表 */
+function goBack(): void {
+  if (window.history.length > 1) router.back();
+  else router.replace('/shop');
+}
 const product = ref<HomeProduct | null>(null);
 const quantity = ref(1);
 const submitting = ref(false);
@@ -64,7 +70,7 @@ onMounted(load);
 
 <template>
   <div class="checkout-page">
-    <button class="back-btn" type="button" @click="router.back()">
+    <button class="back-btn" type="button" @click="goBack">
       <van-icon name="arrow-left" /> 返回
     </button>
 

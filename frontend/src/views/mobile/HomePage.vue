@@ -32,8 +32,8 @@ const stats = ref<HomeResponse['stats']>({
   positiveRate: 0,
 });
 
-/** 快捷入口精简为三个核心去向（与设计确认一致） */
-const QUICK_KEEP = ['/interaction', '/lost-found', '/products'];
+/** 快捷入口保留核心去向（3 列网格 6 个正好两行） */
+const QUICK_KEEP = ['/interaction', '/pois', '/routes', '/navigate', '/lost-found', '/products'];
 const quickLinks = computed(() => quickEntries.value.filter((q) => QUICK_KEEP.includes(q.path)));
 
 async function loadHome() {
