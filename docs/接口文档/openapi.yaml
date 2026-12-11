@@ -30,7 +30,7 @@ paths:
   /api/v1/admin/content/:
     get:
       tags: [内容管理]
-      summary: 全量列表（含未发布，可按 type 过滤）
+      summary: "全量列表（含未发布，可按 type 过滤）"
       description: |
         【状态】真实可用（已实测）
         【鉴权】Bearer JWT（管理员）
@@ -57,7 +57,7 @@ paths:
           description: 服务端错误
     post:
       tags: [内容管理]
-      summary: 新建
+      summary: "新建"
       description: |
         【状态】真实可用（已实测）
         【鉴权】Bearer JWT（管理员）
@@ -86,7 +86,7 @@ paths:
   /api/v1/admin/content/{id}:
     delete:
       tags: [内容管理]
-      summary: 软删除（置 published0）
+      summary: "软删除（置 published0）"
       description: |
         【状态】真实可用（已实测）
         【鉴权】Bearer JWT（管理员）
@@ -113,7 +113,7 @@ paths:
           description: 服务端错误
     put:
       tags: [内容管理]
-      summary: 更新
+      summary: "更新"
       description: |
         【状态】真实可用（已实测）
         【鉴权】Bearer JWT（管理员）
@@ -148,7 +148,7 @@ paths:
   /api/v1/admin/content/{id}/publish:
     post:
       tags: [内容管理]
-      summary: 切换上下架
+      summary: "切换上下架"
       description: |
         【状态】真实可用（已实测）
         【鉴权】Bearer JWT（管理员）
@@ -183,7 +183,7 @@ paths:
   /api/v1/admin/upload/:
     post:
       tags: [内容管理]
-      summary: 上传图片，字段名 image，返回 { url }
+      summary: "上传图片，字段名 image，返回 { url }"
       description: |
         【状态】真实可用（已实测）
         【鉴权】Bearer JWT（管理员）
@@ -212,7 +212,7 @@ paths:
   /api/v1/admin/users/:
     get:
       tags: [内容管理]
-      summary: 列表
+      summary: "列表"
       description: |
         【状态】真实可用（已实测）
         【鉴权】Bearer JWT（管理员）
@@ -233,7 +233,7 @@ paths:
           description: 服务端错误
     post:
       tags: [内容管理]
-      summary: 新增账号（可新建 admin，防滥用：只能由已有 admin 调此接口）
+      summary: "新增账号（可新建 admin，防滥用：只能由已有 admin 调此接口）"
       description: |
         【状态】真实可用（已实测）
         【鉴权】Bearer JWT（管理员）
@@ -262,7 +262,7 @@ paths:
   /api/v1/admin/users/{id}:
     put:
       tags: [内容管理]
-      summary: 修改角色/昵称/状态
+      summary: "修改角色/昵称/状态"
       description: |
         【状态】真实可用（已实测）
         【鉴权】Bearer JWT（管理员）
@@ -297,7 +297,7 @@ paths:
   /api/v1/admin/users/{id}/reset-password:
     post:
       tags: [内容管理]
-      summary: 重置密码
+      summary: "重置密码"
       description: |
         【状态】真实可用（已实测）
         【鉴权】Bearer JWT（管理员）
@@ -332,7 +332,7 @@ paths:
   /api/v1/analytics/audit/login-abnormal:
     get:
       tags: [数据分析与大屏]
-      summary: 同一 IP 1 小时内 ≥3 次登录失败（暴力破解嫌疑）
+      summary: "同一 IP 1 小时内 ≥3 次登录失败（暴力破解嫌疑）"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -352,7 +352,7 @@ paths:
   /api/v1/analytics/audit/sensitive-ops:
     get:
       tags: [数据分析与大屏]
-      summary: 管理员敏感操作：删除/修改景点、修改用户权限等
+      summary: "管理员敏感操作：删除/修改景点、修改用户权限等"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -378,7 +378,7 @@ paths:
   /api/v1/analytics/behaviors/active-hours:
     get:
       tags: [数据分析与大屏]
-      summary: 活跃时段分布（按小时聚合 operation_log）
+      summary: "活跃时段分布（按小时聚合 operation_log）"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -398,7 +398,7 @@ paths:
   /api/v1/analytics/behaviors/hot-pois:
     get:
       tags: [数据分析与大屏]
-      summary: 热门景点 Top10（按 operation_log 中访问 poi/:id 的次数统计）
+      summary: "热门景点 Top10（按 operation_log 中访问 poi/:id 的次数统计）"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -418,7 +418,7 @@ paths:
   /api/v1/analytics/behaviors/path:
     get:
       tags: [数据分析与大屏]
-      summary: 用户行为路径（按 traceId 串联的操作序列） query: traceId（可选，指定则返回该 trace 的完整
+      summary: "用户行为路径（按 traceId 串联的操作序列） query: traceId（可选，指定则返回该 trace 的完整"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -449,7 +449,7 @@ paths:
   /api/v1/analytics/log:
     post:
       tags: [数据分析与大屏]
-      summary: 埋点采集：接收前端上报的交互日志，做情感分析后存入 MySQL
+      summary: "埋点采集：接收前端上报的交互日志，做情感分析后存入 MySQL"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -476,7 +476,7 @@ paths:
   /api/v1/analytics/recommend/related-pois:
     get:
       tags: [数据分析与大屏]
-      summary: 「看过这个景点的人还看过」—— 基于相同 traceId 下的其他 poi 访问记录
+      summary: "「看过这个景点的人还看过」—— 基于相同 traceId 下的其他 poi 访问记录"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -507,7 +507,7 @@ paths:
   /api/v1/analytics/stats:
     get:
       tags: [数据分析与大屏]
-      summary: 获取当前统计数据（前端初次加载时调用）
+      summary: "获取当前统计数据（前端初次加载时调用）"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -527,7 +527,7 @@ paths:
   /api/v1/analytics/stream:
     get:
       tags: [数据分析与大屏]
-      summary: SSE 实时推送统计数据
+      summary: "SSE 实时推送统计数据"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -547,7 +547,7 @@ paths:
   /api/v1/analytics/users:
     get:
       tags: [数据分析与大屏]
-      summary: 有埋点数据的用户列表（按事件数倒序），供大屏画像 Tab 选择
+      summary: "有埋点数据的用户列表（按事件数倒序），供大屏画像 Tab 选择"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -567,7 +567,7 @@ paths:
   /api/v1/analytics/users/profile:
     get:
       tags: [数据分析与大屏]
-      summary: 单个用户的行为画像：五类行为计数、平均停留、活跃时段、偏好对象、标签
+      summary: "单个用户的行为画像：五类行为计数、平均停留、活跃时段、偏好对象、标签"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -598,7 +598,7 @@ paths:
   /api/v1/asr-tts/asr:
     post:
       tags: [智能问答与语音]
-      summary: 语音转文字：multipart/form-data，音频字段名固定为 audio
+      summary: "语音转文字：multipart/form-data，音频字段名固定为 audio"
       description: |
         【状态】演示态：ASR/TTS 默认 mock 提供方
         【鉴权】无需鉴权（公开）
@@ -625,7 +625,7 @@ paths:
   /api/v1/asr-tts/tts/stream:
     get:
       tags: [智能问答与语音]
-      summary: 旧的 TTS SSE 路径（带多余的 asr-tts 前缀），重定向到新的 /api/v1/tts/stream。 保留
+      summary: "旧的 TTS SSE 路径（带多余的 asr-tts 前缀），重定向到新的 /api/v1/tts/stream。 保留"
       description: |
         【状态】演示态：ASR/TTS 默认 mock 提供方
         【鉴权】无需鉴权（公开）
@@ -651,7 +651,7 @@ paths:
   /api/v1/auth/captcha:
     get:
       tags: [统一身份认证]
-      summary: 获取图形验证码
+      summary: "获取图形验证码"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -671,7 +671,7 @@ paths:
   /api/v1/auth/cert/login:
     post:
       tags: [统一身份认证]
-      summary: cert）
+      summary: "cert）"
       description: |
         【状态】演示态：默认 mock 认证通道
         【鉴权】无需鉴权（公开）
@@ -698,7 +698,7 @@ paths:
   /api/v1/auth/check-username/{username}:
     get:
       tags: [统一身份认证]
-      summary: 用户名实时查重（注册体验优化） 返回 { code: 0, data: { exists: boolean } }，ni
+      summary: "用户名实时查重（注册体验优化） 返回 { code: 0, data: { exists: boolean } }，ni"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -724,7 +724,7 @@ paths:
   /api/v1/auth/email/code:
     post:
       tags: [统一身份认证]
-      summary: 发送邮箱验证码
+      summary: "发送邮箱验证码"
       description: |
         【状态】演示态：默认 mock 认证通道
         【鉴权】无需鉴权（公开）
@@ -751,7 +751,7 @@ paths:
   /api/v1/auth/email/login:
     post:
       tags: [统一身份认证]
-      summary: 邮箱验证码登录
+      summary: "邮箱验证码登录"
       description: |
         【状态】演示态：默认 mock 认证通道
         【鉴权】无需鉴权（公开）
@@ -778,7 +778,7 @@ paths:
   /api/v1/auth/lock-debug:
     get:
       tags: [统一身份认证]
-      summary: 调试接口：查看当前所有账号锁定状态 仅 admin 可访问，防止泄露用户隐私。
+      summary: "调试接口：查看当前所有账号锁定状态 仅 admin 可访问，防止泄露用户隐私。"
       description: |
         【状态】真实可用（已实测）
         【鉴权】Bearer JWT（管理员）
@@ -800,7 +800,7 @@ paths:
   /api/v1/auth/login:
     post:
       tags: [统一身份认证]
-      summary: 密码登录通道：图形验证码 FIRST → bcrypt → JWT 反爬虫：IP 限流 + 账号锁定 + 登录失败 IP
+      summary: "密码登录通道：图形验证码 FIRST → bcrypt → JWT 反爬虫：IP 限流 + 账号锁定 + 登录失败 IP"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -827,7 +827,7 @@ paths:
   /api/v1/auth/me:
     get:
       tags: [统一身份认证]
-      summary: 获取当前登录用户
+      summary: "获取当前登录用户"
       description: |
         【状态】真实可用（已实测）
         【鉴权】Bearer JWT（已登录）
@@ -849,7 +849,7 @@ paths:
   /api/v1/auth/phone/code:
     post:
       tags: [统一身份认证]
-      summary: 发送短信验证码
+      summary: "发送短信验证码"
       description: |
         【状态】演示态：默认 mock 认证通道
         【鉴权】无需鉴权（公开）
@@ -876,7 +876,7 @@ paths:
   /api/v1/auth/phone/login:
     post:
       tags: [统一身份认证]
-      summary: 手机号验证码登录
+      summary: "手机号验证码登录"
       description: |
         【状态】演示态：默认 mock 认证通道
         【鉴权】无需鉴权（公开）
@@ -903,7 +903,7 @@ paths:
   /api/v1/auth/providers:
     get:
       tags: [统一身份认证]
-      summary: 返回各通道当前模式（mock / smtp / sms / real） 前端据此显示\"演示模式\"标识。
+      summary: "返回各通道当前模式（mock / smtp / sms / real） 前端据此显示\"演示模式\"标识。"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -923,7 +923,7 @@ paths:
   /api/v1/auth/register:
     post:
       tags: [统一身份认证]
-      summary: 开放注册：只允许 user 角色，图形验证码 + IP 限流
+      summary: "开放注册：只允许 user 角色，图形验证码 + IP 限流"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -950,7 +950,7 @@ paths:
   /api/v1/auth/sso/config:
     get:
       tags: [统一身份认证]
-      summary: 前端点\"前往统一认证\"时读这个拿 redirectUrl
+      summary: "前端点\"前往统一认证\"时读这个拿 redirectUrl"
       description: |
         【状态】演示态：默认 mock 认证通道
         【鉴权】无需鉴权（公开）
@@ -970,7 +970,7 @@ paths:
   /api/v1/auth/sso/consume:
     post:
       tags: [统一身份认证]
-      summary: 前端回调页拿 ticket 后调这个换 JWT
+      summary: "前端回调页拿 ticket 后调这个换 JWT"
       description: |
         【状态】演示态：默认 mock 认证通道
         【鉴权】无需鉴权（公开）
@@ -997,7 +997,7 @@ paths:
   /api/v1/auth/sso/mock-login:
     post:
       tags: [统一身份认证]
-      summary: 保留兼容（某些地方可能还在调）
+      summary: "保留兼容（某些地方可能还在调）"
       description: |
         【状态】演示态：mock 流程
         【鉴权】无需鉴权（公开）
@@ -1024,7 +1024,7 @@ paths:
   /api/v1/auth/wechat/qr:
     post:
       tags: [统一身份认证]
-      summary: 创建扫码会话
+      summary: "创建扫码会话"
       description: |
         【状态】演示态：默认 mock 认证通道
         【鉴权】无需鉴权（公开）
@@ -1051,7 +1051,7 @@ paths:
   /api/v1/auth/wechat/qr/{sceneId}:
     get:
       tags: [统一身份认证]
-      summary: 轮询扫码状态
+      summary: "轮询扫码状态"
       description: |
         【状态】演示态：默认 mock 认证通道
         【鉴权】无需鉴权（公开）
@@ -1077,7 +1077,7 @@ paths:
   /api/v1/auth/wechat/qr/{sceneId}/mock-confirm:
     post:
       tags: [统一身份认证]
-      summary: mock：模拟确认登录
+      summary: "mock：模拟确认登录"
       description: |
         【状态】演示态：mock 流程
         【鉴权】无需鉴权（公开）
@@ -1110,7 +1110,7 @@ paths:
   /api/v1/auth/wechat/qr/{sceneId}/mock-scan:
     post:
       tags: [统一身份认证]
-      summary: mock：模拟扫码
+      summary: "mock：模拟扫码"
       description: |
         【状态】演示态：mock 流程
         【鉴权】无需鉴权（公开）
@@ -1143,7 +1143,7 @@ paths:
   /api/v1/auth/wechat/scan:
     get:
       tags: [统一身份认证]
-      summary: 微信扫一扫打开的真实登录入口页（零资质演示模式） 用户手机微信扫码 → 微信浏览器打开这个 URL → 后端自动 sim
+      summary: "微信扫一扫打开的真实登录入口页（零资质演示模式） 用户手机微信扫码 → 微信浏览器打开这个 URL → 后端自动 sim"
       description: |
         【状态】演示态：默认 mock 认证通道
         【鉴权】无需鉴权（公开）
@@ -1169,7 +1169,7 @@ paths:
   /api/v1/chat/stream:
     post:
       tags: [智能问答与语音]
-      summary: SSE 流式接口 入参兼容两种格式： 单轮对话: { message: string } 多轮对话: { message
+      summary: "SSE 流式接口 入参兼容两种格式： 单轮对话: { message: string } 多轮对话: { message"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -1196,7 +1196,7 @@ paths:
   /api/v1/content/{type}:
     get:
       tags: [内容管理]
-      summary: 公开列表（仅 published1，按 sort_order 升序）
+      summary: "公开列表（仅 published1，按 sort_order 升序）"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -1222,7 +1222,7 @@ paths:
   /api/v1/cs/history/{userId}:
     get:
       tags: [客服工作台]
-      summary: 客服工作台：拉取某用户的完整会话历史
+      summary: "客服工作台：拉取某用户的完整会话历史"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -1242,7 +1242,7 @@ paths:
   /api/v1/cs/users:
     get:
       tags: [客服工作台]
-      summary: 客服工作台：获取当前在线用户列表（含未读数）
+      summary: "客服工作台：获取当前在线用户列表（含未读数）"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -1262,7 +1262,7 @@ paths:
   /api/v1/home/:
     get:
       tags: [首页聚合]
-      summary: 业务接口
+      summary: "业务接口"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -1282,7 +1282,7 @@ paths:
   /api/v1/home/products:
     get:
       tags: [首页聚合]
-      summary: 业务接口
+      summary: "业务接口"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -1308,7 +1308,7 @@ paths:
   /api/v1/home/products/{id}:
     get:
       tags: [首页聚合]
-      summary: 商品详情（公开，带 userId 时回显点赞/收藏状态）
+      summary: "商品详情（公开，带 userId 时回显点赞/收藏状态）"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -1339,7 +1339,7 @@ paths:
   /api/v1/home/products/{id}/favorite:
     post:
       tags: [首页聚合]
-      summary: 收藏（MySQL 持久化 + 去重）
+      summary: "收藏（MySQL 持久化 + 去重）"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -1372,7 +1372,7 @@ paths:
   /api/v1/home/products/{id}/like:
     post:
       tags: [首页聚合]
-      summary: 点赞（MySQL 持久化 + 去重）
+      summary: "点赞（MySQL 持久化 + 去重）"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -1405,7 +1405,7 @@ paths:
   /api/v1/home/products/favorites:
     get:
       tags: [首页聚合]
-      summary: 我的收藏（注意必须放在 /products/:id 之前，否则被 :id 吞掉）
+      summary: "我的收藏（注意必须放在 /products/:id 之前，否则被 :id 吞掉）"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -1431,7 +1431,7 @@ paths:
   /api/v1/kb/documents:
     get:
       tags: [知识库]
-      summary: 查询知识库文档列表 GET /api/v1/kb/documents
+      summary: "查询知识库文档列表 GET /api/v1/kb/documents"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -1450,7 +1450,7 @@ paths:
           description: 服务端错误
     post:
       tags: [知识库]
-      summary: 上传文档并触发异步入库 POST /api/v1/kb/documents
+      summary: "上传文档并触发异步入库 POST /api/v1/kb/documents"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -1477,7 +1477,7 @@ paths:
   /api/v1/kb/documents/{documentId}:
     delete:
       tags: [知识库]
-      summary: 删除文档及其向量 DELETE /api/v1/kb/documents/:documentId
+      summary: "删除文档及其向量 DELETE /api/v1/kb/documents/:documentId"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -1503,7 +1503,7 @@ paths:
   /api/v1/kb/documents/{documentId}/reindex:
     post:
       tags: [知识库]
-      summary: 重建文档索引 POST /api/v1/kb/documents/:documentId/reindex
+      summary: "重建文档索引 POST /api/v1/kb/documents/:documentId/reindex"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -1536,7 +1536,7 @@ paths:
   /api/v1/kb/search:
     post:
       tags: [知识库]
-      summary: 知识库语义检索（联调自检 / 供成员B 的 RAG 复用） POST /api/v1/kb/search
+      summary: "知识库语义检索（联调自检 / 供成员B 的 RAG 复用） POST /api/v1/kb/search"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -1563,7 +1563,7 @@ paths:
   /api/v1/kb/tasks/{taskId}:
     get:
       tags: [知识库]
-      summary: 查询入库任务快照 GET /api/v1/kb/tasks/:taskId
+      summary: "查询入库任务快照 GET /api/v1/kb/tasks/:taskId"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -1589,7 +1589,7 @@ paths:
   /api/v1/kb/tasks/{taskId}/progress:
     get:
       tags: [知识库]
-      summary: 订阅入库进度（SSE） GET /api/v1/kb/tasks/:taskId/progress 事件格式：event
+      summary: "订阅入库进度（SSE） GET /api/v1/kb/tasks/:taskId/progress 事件格式：event"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -1615,7 +1615,7 @@ paths:
   /api/v1/logs/error:
     get:
       tags: [日志审计]
-      summary: 分页查错误日志 query: traceId, errorType, start, end, page, pageSiz
+      summary: "分页查错误日志 query: traceId, errorType, start, end, page, pageSiz"
       description: |
         【状态】真实可用（已实测）
         【鉴权】Bearer JWT（管理员）
@@ -1647,7 +1647,7 @@ paths:
           description: 服务端错误
     post:
       tags: [日志审计]
-      summary: JS 错误上报 → error_log
+      summary: "JS 错误上报 → error_log"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -1695,7 +1695,7 @@ paths:
   /api/v1/logs/login:
     get:
       tags: [日志审计]
-      summary: 分页查登录日志 query: username, loginResult, start, end, page, page
+      summary: "分页查登录日志 query: username, loginResult, start, end, page, page"
       description: |
         【状态】真实可用（已实测）
         【鉴权】Bearer JWT（管理员）
@@ -1728,7 +1728,7 @@ paths:
   /api/v1/logs/operation:
     get:
       tags: [日志审计]
-      summary: 分页查操作日志 query: traceId, userId, apiPath, method, start, end,
+      summary: "分页查操作日志 query: traceId, userId, apiPath, method, start, end,"
       description: |
         【状态】真实可用（已实测）
         【鉴权】Bearer JWT（管理员）
@@ -1770,7 +1770,7 @@ paths:
           description: 服务端错误
     post:
       tags: [日志审计]
-      summary: → operation_log
+      summary: "→ operation_log"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -1797,7 +1797,7 @@ paths:
   /api/v1/logs/trace/{traceId}:
     get:
       tags: [日志审计]
-      summary: 按 traceId 串联三类日志（操作 + 错误 + 登录），按时间排序返回完整链路
+      summary: "按 traceId 串联三类日志（操作 + 错误 + 登录），按时间排序返回完整链路"
       description: |
         【状态】真实可用（已实测）
         【鉴权】Bearer JWT（管理员）
@@ -1825,7 +1825,7 @@ paths:
   /api/v1/lost-found/:
     get:
       tags: [失物招领]
-      summary: 业务接口
+      summary: "业务接口"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -1844,7 +1844,7 @@ paths:
           description: 服务端错误
     post:
       tags: [失物招领]
-      summary: 业务接口
+      summary: "业务接口"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -1871,7 +1871,7 @@ paths:
   /api/v1/lost-found/{id}:
     delete:
       tags: [失物招领]
-      summary: 业务接口
+      summary: "业务接口"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -1896,7 +1896,7 @@ paths:
           description: 服务端错误
     get:
       tags: [失物招领]
-      summary: 业务接口
+      summary: "业务接口"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -1921,7 +1921,7 @@ paths:
           description: 服务端错误
     put:
       tags: [失物招领]
-      summary: 业务接口
+      summary: "业务接口"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -1954,7 +1954,7 @@ paths:
   /api/v1/lost-found/{id}/status:
     patch:
       tags: [失物招领]
-      summary: 业务接口
+      summary: "业务接口"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -1987,7 +1987,7 @@ paths:
   /api/v1/navigation/route:
     get:
       tags: [高德导航代理]
-      summary: 业务接口
+      summary: "业务接口"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -2023,7 +2023,7 @@ paths:
   /api/v1/orders/:
     get:
       tags: [商品与订单支付]
-      summary: 我的订单列表
+      summary: "我的订单列表"
       description: |
         【状态】演示态：mock 支付链路
         【鉴权】无需鉴权（公开）
@@ -2042,7 +2042,7 @@ paths:
           description: 服务端错误
     post:
       tags: [商品与订单支付]
-      summary: 创建订单
+      summary: "创建订单"
       description: |
         【状态】演示态：mock 支付链路
         【鉴权】无需鉴权（公开）
@@ -2069,7 +2069,7 @@ paths:
   /api/v1/orders/{orderNo}:
     get:
       tags: [商品与订单支付]
-      summary: 订单详情（收银台/结果页查询，以服务端状态为准）
+      summary: "订单详情（收银台/结果页查询，以服务端状态为准）"
       description: |
         【状态】演示态：mock 支付链路
         【鉴权】无需鉴权（公开）
@@ -2089,7 +2089,7 @@ paths:
   /api/v1/orders/{orderNo}/close:
     post:
       tags: [商品与订单支付]
-      summary: 取消待支付订单
+      summary: "取消待支付订单"
       description: |
         【状态】演示态：mock 支付链路
         【鉴权】无需鉴权（公开）
@@ -2116,7 +2116,7 @@ paths:
   /api/v1/orders/{orderNo}/pay:
     post:
       tags: [商品与订单支付]
-      summary: 发起支付：创建渠道支付单，返回收银台地址
+      summary: "发起支付：创建渠道支付单，返回收银台地址"
       description: |
         【状态】演示态：mock 支付链路
         【鉴权】无需鉴权（公开）
@@ -2143,7 +2143,7 @@ paths:
   /api/v1/payments/mock/notify:
     post:
       tags: [商品与订单支付]
-      summary: 业务接口
+      summary: "业务接口"
       description: |
         【状态】演示态：mock 流程
         【鉴权】无需鉴权（公开）
@@ -2170,7 +2170,7 @@ paths:
   /api/v1/poi/:
     get:
       tags: [景点POI]
-      summary: 业务接口
+      summary: "业务接口"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -2200,7 +2200,7 @@ paths:
           description: 服务端错误
     post:
       tags: [景点POI]
-      summary: 业务接口
+      summary: "业务接口"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -2227,7 +2227,7 @@ paths:
   /api/v1/poi/{id}:
     delete:
       tags: [景点POI]
-      summary: 业务接口
+      summary: "业务接口"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -2252,7 +2252,7 @@ paths:
           description: 服务端错误
     get:
       tags: [景点POI]
-      summary: 业务接口
+      summary: "业务接口"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -2277,7 +2277,7 @@ paths:
           description: 服务端错误
     put:
       tags: [景点POI]
-      summary: 业务接口
+      summary: "业务接口"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -2310,7 +2310,7 @@ paths:
   /api/v1/poi/list:
     get:
       tags: [景点POI]
-      summary: 业务接口
+      summary: "业务接口"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -2346,7 +2346,7 @@ paths:
   /api/v1/products/:
     get:
       tags: [商品与订单支付]
-      summary: 公开：商品列表（可选 category 过滤）
+      summary: "公开：商品列表（可选 category 过滤）"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -2371,7 +2371,7 @@ paths:
           description: 服务端错误
     post:
       tags: [商品与订单支付]
-      summary: 创建商品（需要 admin）
+      summary: "创建商品（需要 admin）"
       description: |
         【状态】真实可用（已实测）
         【鉴权】Bearer JWT（管理员）
@@ -2400,7 +2400,7 @@ paths:
   /api/v1/products/{id}:
     delete:
       tags: [商品与订单支付]
-      summary: 删除商品（需要 admin）
+      summary: "删除商品（需要 admin）"
       description: |
         【状态】真实可用（已实测）
         【鉴权】Bearer JWT（管理员）
@@ -2427,7 +2427,7 @@ paths:
           description: 服务端错误
     get:
       tags: [商品与订单支付]
-      summary: 公开：商品详情
+      summary: "公开：商品详情"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -2452,7 +2452,7 @@ paths:
           description: 服务端错误
     put:
       tags: [商品与订单支付]
-      summary: 更新商品（需要 admin）
+      summary: "更新商品（需要 admin）"
       description: |
         【状态】真实可用（已实测）
         【鉴权】Bearer JWT（管理员）
@@ -2487,7 +2487,7 @@ paths:
   /api/v1/routes/:
     get:
       tags: [游玩攻略路线]
-      summary: 业务接口
+      summary: "业务接口"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -2517,7 +2517,7 @@ paths:
           description: 服务端错误
     post:
       tags: [游玩攻略路线]
-      summary: 业务接口
+      summary: "业务接口"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -2544,7 +2544,7 @@ paths:
   /api/v1/routes/{id}:
     delete:
       tags: [游玩攻略路线]
-      summary: 业务接口
+      summary: "业务接口"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -2569,7 +2569,7 @@ paths:
           description: 服务端错误
     get:
       tags: [游玩攻略路线]
-      summary: 业务接口
+      summary: "业务接口"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -2594,7 +2594,7 @@ paths:
           description: 服务端错误
     put:
       tags: [游玩攻略路线]
-      summary: 业务接口
+      summary: "业务接口"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -2627,7 +2627,7 @@ paths:
   /api/v1/routes/{id}/steps:
     put:
       tags: [游玩攻略路线]
-      summary: 业务接口
+      summary: "业务接口"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -2660,7 +2660,7 @@ paths:
   /api/v1/search/:
     get:
       tags: [全文检索ES]
-      summary: 全文 / 语义 / 纠错检索
+      summary: "全文 / 语义 / 纠错检索"
       description: |
         【状态】依赖外部服务：Elasticsearch（未启动时返回 500/503）
         【鉴权】无需鉴权（公开）
@@ -2711,7 +2711,7 @@ paths:
   /api/v1/search/admin/reindex:
     post:
       tags: [全文检索ES]
-      summary: 全量重建业务索引（双写之外的第二条链路）
+      summary: "全量重建业务索引（双写之外的第二条链路）"
       description: |
         【状态】依赖外部服务：Elasticsearch（未启动时返回 500/503）
         【鉴权】Bearer JWT（已登录）
@@ -2746,7 +2746,7 @@ paths:
   /api/v1/search/admin/seed:
     post:
       tags: [全文检索ES]
-      summary: 启动千万级数据灌入（后台执行，轮询 /admin/seed/status 看进度）
+      summary: "启动千万级数据灌入（后台执行，轮询 /admin/seed/status 看进度）"
       description: |
         【状态】依赖外部服务：Elasticsearch（未启动时返回 500/503）
         【鉴权】Bearer JWT（已登录）
@@ -2781,7 +2781,7 @@ paths:
   /api/v1/search/admin/seed/status:
     get:
       tags: [全文检索ES]
-      summary: 灌数进度
+      summary: "灌数进度"
       description: |
         【状态】依赖外部服务：Elasticsearch（未启动时返回 500/503）
         【鉴权】无需鉴权（公开）
@@ -2801,7 +2801,7 @@ paths:
   /api/v1/search/admin/sync:
     post:
       tags: [全文检索ES]
-      summary: 手动触发一次增量同步（便于演示 Canal 式消费）
+      summary: "手动触发一次增量同步（便于演示 Canal 式消费）"
       description: |
         【状态】依赖外部服务：Elasticsearch（未启动时返回 500/503）
         【鉴权】Bearer JWT（已登录）
@@ -2830,7 +2830,7 @@ paths:
   /api/v1/search/deep:
     get:
       tags: [全文检索ES]
-      summary: 千万级深分页
+      summary: "千万级深分页"
       description: |
         【状态】依赖外部服务：Elasticsearch（未启动时返回 500/503）
         【鉴权】无需鉴权（公开）
@@ -2866,7 +2866,7 @@ paths:
   /api/v1/search/health:
     get:
       tags: [全文检索ES]
-      summary: 索引 + 同步状态
+      summary: "索引 + 同步状态"
       description: |
         【状态】依赖外部服务：Elasticsearch（未启动时返回 500/503）
         【鉴权】无需鉴权（公开）
@@ -2886,7 +2886,7 @@ paths:
   /api/v1/search/suggest:
     get:
       tags: [全文检索ES]
-      summary: 搜索联想
+      summary: "搜索联想"
       description: |
         【状态】依赖外部服务：Elasticsearch（未启动时返回 500/503）
         【鉴权】无需鉴权（公开）
@@ -2922,7 +2922,7 @@ paths:
   /api/v1/tts/stream:
     get:
       tags: [智能问答与语音]
-      summary: 文字转语音：SSE 流式接口，text 通过查询参数传入
+      summary: "文字转语音：SSE 流式接口，text 通过查询参数传入"
       description: |
         【状态】演示态：ASR/TTS 默认 mock 提供方
         【鉴权】无需鉴权（公开）
@@ -2942,7 +2942,7 @@ paths:
   /health:
     get:
       tags: [健康检查]
-      summary: 健康检查
+      summary: "健康检查"
       description: |
         【状态】真实可用（已实测）
         【鉴权】无需鉴权（公开）
@@ -2962,7 +2962,7 @@ paths:
   /sso-platform/consume:
     get:
       tags: [SSO模拟平台]
-      summary: uid）
+      summary: "uid）"
       description: |
         【状态】演示态：mock 流程
         【鉴权】无需鉴权（公开）
@@ -2988,7 +2988,7 @@ paths:
   /sso-platform/login:
     get:
       tags: [SSO模拟平台]
-      summary: 业务接口
+      summary: "业务接口"
       description: |
         【状态】演示态：mock 流程
         【鉴权】无需鉴权（公开）
@@ -3013,7 +3013,7 @@ paths:
           description: 服务端错误
     post:
       tags: [SSO模拟平台]
-      summary: → 颁发 ticket → 302 跳回 service）
+      summary: "→ 颁发 ticket → 302 跳回 service）"
       description: |
         【状态】演示态：mock 流程
         【鉴权】无需鉴权（公开）
