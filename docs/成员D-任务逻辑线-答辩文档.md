@@ -19,6 +19,8 @@
 ├─ 点"路线"         → 游玩攻略列表/详情（D guide.ts 6 接口 + GuideList.vue + GuideDetail.vue）
 ├─ 点"失物招领"     → 发布/列表/详情/标记解决（D lostFound.ts 6 接口 + LostFoundList.vue + LostFoundPublish.vue）
 ├─ 点"AI 导航"      → 导航页面（B 组件 + D 路由挂载）
+├─ 点"特色商品"     → 商品详情 / 我的收藏（D 收藏状态回显 + FavoritesPage.vue）
+├─ 下单支付         → 确认订单 → mock 收银台 → 支付结果 → 我的订单（D order.ts + payment.ts）
 ├─ 点"在线客服"     → 客服聊天（D cs.ts + ws/index.ts Socket.IO + CustomerService.vue）
 ├─ 每一步操作       → 自动写 operation_log（D 埋点 utils/track.ts + POST /api/v1/logs/operation 免鉴权）
 ├─ 前端报错         → 自动写 error_log（POST /api/v1/logs/error）
@@ -36,14 +38,15 @@
 
 ---
 
-## 二、后端接口清单（D 负责，共 32 个接口）
+## 二、后端接口清单（D 负责，共 38 个接口）
 
-### 1. 首页聚合 `routes/home.ts` · 5 个接口
+### 1. 首页聚合 `routes/home.ts` · 6 个接口
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | GET | `/api/v1/home` | **首页聚合一次返回**：Banner / 快捷入口 / 热门景点 / 推荐路线 / 商品推荐位 / 运营统计 |
 | GET | `/api/v1/home/products` | 首页商品列表（按 like_count 排序） |
+| GET | `/api/v1/home/products/favorites` | 我的收藏列表（登录用户按 uid / 游客按 X-Client-Id） |
 | GET | `/api/v1/home/products/:id` | 首页商品详情 |
 | POST | `/api/v1/home/products/:id/like` | 商品点赞（**持久化 + Redis 唯一键去重 + 再点取消**） |
 | POST | `/api/v1/home/products/:id/favorite` | 商品收藏（同点赞逻辑） |
@@ -111,9 +114,22 @@
 | `cs:agent-join` | 客服接入某个用户 |
 | `cs:agent-leave` | 客服完成服务 |
 
+### 7. 订单与 mock 支付（12-01 新增）`routes/order.ts` · 5 个 + `routes/payment.ts` · 1 个
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| POST | `/api/v1/orders` | 创建订单（**金额服务端按商品现价重算**，前端只传 productId + quantity） |
+| GET | `/api/v1/orders` | 我的订单列表（登录用户 uid / 游客 X-Client-Id） |
+| GET | `/api/v1/orders/:orderNo` | 订单详情（校验归属，admin 可查任意订单） |
+| POST | `/api/v1/orders/:orderNo/pay` | 发起支付（返回 mock 收银台地址） |
+| POST | `/api/v1/orders/:orderNo/close` | 关闭订单 |
+| POST | `/api/v1/payments/mock/notify` | mock 支付回调（**支付状态只认回调**，前端改不了） |
+
+> 订单表 `orders` 存在 SQLite（`services/orderStore.ts` 首次访问自动建表）；`services/payment/` 预留 PaymentProvider 接口，换真实渠道只改 provider。
+
 ---
 
-## 三、数据库表（D 负责的 3 张日志表 + 1 张线上业务表）
+## 三、数据库表（D 负责的 3 张日志表 + 4 张业务表）
 
 ### 1. 日志三张表（`backend/sql/03_log_schema.sql`）
 
@@ -129,9 +145,13 @@ login_log       → 每次登录记一条（username / loginResult / ip / token 
 
 ### 3. product 表（MySQL 版，D 额外加的 like_count / favorite_count / sales 持久化字段 + product_like 唯一键去重）
 
+### 4. product_like 表（`backend/sql/04_product_like.sql`，唯一键去重 + toggle）
+
+### 5. orders 表（SQLite，订单 mock 支付闭环持久化，`services/orderStore.ts` 自动建表）
+
 ---
 
-## 四、前端页面（D 负责，共 11 个 vue + 2 个 PC 路由挂载）
+## 四、前端页面（D 负责，共 16 个 vue + 2 个 PC 路由挂载）
 
 ### 移动端主页面（MobileLayout 嵌套）
 
@@ -145,6 +165,11 @@ login_log       → 每次登录记一条（username / loginResult / ip / token 
 | **失物招领发布** | `views/mobile/LostFoundPublish.vue` | 表单 + type=lost/found 切换 |
 | **游玩攻略列表** | `views/mobile/GuideList.vue` | 路线卡片网格 + theme 标签 |
 | **游玩攻略详情** | `views/mobile/GuideDetail.vue` | 路线头图 + 景点步骤链 + 「开始导航」串接按钮 |
+| **我的收藏** | `views/mobile/FavoritesPage.vue` | 收藏列表 + 取消收藏 + 跳详情 |
+| **确认订单** | `views/mobile/CheckoutPage.vue` | 数量/金额确认 → 创建订单 |
+| **模拟收银台** | `views/mobile/MockCashier.vue` | mock 支付页（演示用，不走真实资金） |
+| **支付结果** | `views/mobile/PayResult.vue` | 支付结果展示 + 引导查看订单 |
+| **我的订单** | `views/mobile/OrderList.vue` | 订单列表 + 状态 + 继续支付/关闭 |
 
 ### 独立移动端页面
 
@@ -152,6 +177,7 @@ login_log       → 每次登录记一条（username / loginResult / ip / token 
 |------|------|------|
 | **景点列表** | `views/PoiList.vue`（B 组件） | D 负责挂载到 MobileLayout 路由 |
 | **AI 导航** | `views/Navigate.vue`（B 组件） | D 负责挂载到 MobileLayout 路由 |
+| **商品详情（改造）** | `views/mobile/ProductDetail.vue`（C 组件） | D 补收藏状态回显 + 分享按钮（系统分享/复制链接兜底） |
 
 ### 后台/PC 页面
 
@@ -167,7 +193,7 @@ login_log       → 每次登录记一条（username / loginResult / ip / token 
 
 | 文件 | 作用 |
 |------|------|
-| `router/index.ts` | **全组 48 条路由**（MobileLayout / AdminLayout / PC 独立页 / 兜底重定向） |
+| `router/index.ts` | **全组 36 条路由**（MobileLayout / AdminLayout / PC 独立页 / 兜底重定向） |
 | `layouts/MobileLayout.vue` | 手机端骨架：底部 TabBar + 适配刘海屏手势条 |
 | `stores/user.ts` | Pinia 用户状态：登录态 + userId + role + token |
 | `common/apiClient.ts` | 统一请求封装：自动加 `X-Trace-Id` 请求头（全链路追踪关键） |
@@ -217,6 +243,15 @@ product_like 表唯一键 (product_id, user_id, action)
 POST /logs/operation /logs/error → requireAuth 之前注册，免鉴权（否则前端请求失败）
 GET  /logs/operation /logs/error /logs/login /logs/trace → requireAuth + requireRole('admin')
 普通用户调 GET → 403，打歪主意的调 POST（不是自己的 traceId 也查不到别人的数据）
+```
+
+### 6. mock 支付闭环：金额服务端重算 + 回调改状态（12-01 新增）
+
+```
+前端只传 productId + quantity → 后端按商品现价重算金额
+→ 创建 orders（owner_key：登录 u:uid / 游客 c:clientId）
+→ 收银台 POST /orders/:orderNo/pay → mock provider 回调 /payments/mock/notify
+→ 只有回调能改支付状态，前端无法伪造；换真实渠道只实现 PaymentProvider
 ```
 
 ---
@@ -336,6 +371,11 @@ document.addEventListener('click', (e) => {
 | 11-17 | fix(成员D) | analytics 全切 MySQL executeRead |
 | 11-18 | feat(logs) | 日志中心 8 Tab 完整版 + 墨绿主题统一 + admin 后台入口 |
 | 12-01 | fix(D/导航) | 解注释 MobileLayout 下的 /pois /navigate 路由（B 忘了补） |
+| 12-01 | feat(双端视觉改版) | 游客页收编 MobileLayout + 商品图本地化 + 首页 CLS 优化 |
+| 12-01 | feat(D/支付) | **mock 支付闭环**：订单 API + 模拟收银台 + 支付结果 + 我的订单 |
+| 12-01 | feat(D/商品) | 我的收藏页 + 详情页收藏状态回显 + 分享按钮 |
+| 12-01 | fix(D/失物招领) | 分类/状态/搜索下拉改锚定小面板 + 发布页分类回显修复 |
+| 12-01 | fix(D/导航) | 高德 Key 缺失 / 平台不匹配 / 无效三类报错文案明确化 |
 
 ---
 
@@ -343,31 +383,31 @@ document.addEventListener('click', (e) => {
 
 | 指标 | 数字 |
 |------|------|
-| 后端接口数 | **32 个**（6 路由文件） |
-| 数据库表（我牵头/我写的） | **5 张**（operation_log / error_log / login_log / lost_found / product） |
-| 前端页面数 | **11 个 vue**（8 移动端 + 2 后台 + 1 PC 挂载） |
+| 后端接口数 | **38 个**（8 路由文件） |
+| 数据库表（我牵头/我写的） | **7 张**（operation_log / error_log / login_log / lost_found / product / product_like / orders） |
+| 前端页面数 | **16 个 vue**（13 移动端 + 2 后台 + 1 PC 挂载，另改造 C 的商品详情页） |
 | Socket.IO 事件 | **7 个**（namespace `/cs`） |
 | 中间件 | **1 个**（traceId，放在最前置位置） |
-| 后端服务层 | **3 个**（logService / logQueue / errorLogger） |
-| 我的 git commit 数 | **46 个**（author=permanence） |
-| 总代码行数（估算） | 后端 ~1800 行 / 前端 ~2500 行 = **~4300 行** |
+| 后端服务层 | **5 个**（logService / logQueue / errorLogger / orderStore / payment provider） |
+| 我的 git commit 数 | **50 个**（author=permanence） |
+| 总代码行数（估算） | 后端 ~2900 行 / 前端 ~7700 行 = **~10600 行**（按 D 负责文件统计，含 Vue 样式块） |
 
 ---
 
 ## 十二、答辩口播词（可以直接念）
 
-> 大家好，我是成员 D，我负责的是**移动端游客侧的全流程 + 日志审计三表 + 全链路追踪 + 在线客服 + 前端地基**。
+> 大家好，我是成员 D，我负责的是**移动端游客侧的全流程 + 日志审计三表 + 全链路追踪 + 在线客服 + 商品收藏/mock 支付 + 前端地基**。
 >
 > 简单说就是，**游客打开手机之后看到的每一个功能、每点一下按钮都被自动记下来、出了问题能找客服、管理员能按一个身份证号追到底**——这一整条竖线都是我的。
 >
-> 具体来说我做了 **32 个后端接口、5 张数据库表、11 个前端页面、7 个 Socket.IO 客服事件、1 个 traceId 中间件**。整个项目的前端路由表（48 条）、Pinia 用户态、统一请求封装也是我维护的地基。
+> 具体来说我做了 **38 个后端接口、7 张数据库表、16 个前端页面、7 个 Socket.IO 客服事件、1 个 traceId 中间件**。整个项目的前端路由表（36 条）、Pinia 用户态、统一请求封装也是我维护的地基。
 >
-> 技术亮点有三个：第一是**全链路 traceId**——从前端生成 UUID 到透传到后端三张日志表再聚合查询，一次请求从头到尾每一步都能串起来；第二是**日志 Redis Stream 削峰**，Redis 挂了自动降级直写 MySQL，不丢日志；第三是**点赞收藏的去重 + toggle 持久化**，用唯一键避免重复，POST 两次就能撤回。
+> 技术亮点有四个：第一是**全链路 traceId**——从前端生成 UUID 到透传到后端三张日志表再聚合查询，一次请求从头到尾每一步都能串起来；第二是**日志 Redis Stream 削峰**，Redis 挂了自动降级直写 MySQL，不丢日志；第三是**点赞收藏的去重 + toggle 持久化**，用唯一键避免重复，POST 两次就能撤回；第四是**mock 支付闭环**——金额服务端重算，支付状态只认回调，前端改不了。
 >
 > 和队友的边界是：A 做语音和 RAG 问答，我做大屏里的日志审计 Tab 和埋点落库；B 写了 PoiList 和 Navigate 组件，我负责把它们挂到 MobileLayout 路由下；C 管鉴权和登录，我只负责"哪条路由需要 admin 守卫"。
 >
-> 我的 commit 记录从 09-13 建脚手架到 12-01 补 MobileLayout 下的注释，一共 46 个，全部在 `permanence` 账号下，没有用 a-ying-w 或其他别名提交。
+> 我的 commit 记录从 09-13 建脚手架到 12-01 补齐支付/收藏，一共 50 个，全部在 `permanence` 账号下，没有用 a-ying-w 或其他别名提交。
 
 ---
 
-*本文档核对到 main 分支 HEAD（2026-12-01 代码快照）*
+*本文档核对到本地 main 分支 HEAD（2026-12-07，cac1194 之后的本地快照）*

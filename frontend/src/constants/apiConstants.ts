@@ -6,7 +6,7 @@
  */
 
 /** 后端服务基础地址，优先读取 Vite 环境变量 VITE_API_BASE_URL */
-export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000'
+export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000';
 
 /** 多模态交互（ASR/TTS）接口前缀 */
-export const INTERACTION_API_PREFIX = '/api/v1/asr-tts'
+export const INTERACTION_API_PREFIX = '/api/v1/asr-tts';

@@ -81,7 +81,7 @@ async function handleSave() {
   errorMsg.value = '';
   if (!form.value.title.trim()) { errorMsg.value = '标题必填'; return; }
   try {
-    const body: Record<string, unknown> = {
+    const body: Partial<ContentItem> & { type: ContentType; title: string } = {
       type: activeContentTab.value, title: form.value.title,
       subtitle: form.value.subtitle || null, content: form.value.content || null,
       image_url: form.value.image_url || null, sort_order: Number(form.value.sort_order),
@@ -94,7 +94,7 @@ async function handleSave() {
     if (editing.value) {
       await updateContent(editing.value.id, body);
     } else {
-      await createContent(body as any);
+      await createContent(body);
     }
     showForm.value = false;
     await loadList();

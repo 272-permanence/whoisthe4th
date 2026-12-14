@@ -149,10 +149,12 @@ export async function changePasswordApi(oldPassword: string, newPassword: string
   }
 }
 
-/** 登出（前端清本地存储） */
+/** 登出（前端清本地存储）—— 同时清理成员C的 key 和成员D userStore 的 key */
 export function logout(): void {
   localStorage.removeItem('token');
   localStorage.removeItem('user');
+  localStorage.removeItem('whoisthe4th_token');
+  localStorage.removeItem('whoisthe4th_user');
 }
 
 /** 从 localStorage 取已缓存的用户 */
