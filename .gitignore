@@ -31,5 +31,7 @@ scenic_ai_backup_*.sql
 *.sql.bak
 verify-db-output.txt
 
-# 本地工作数据（记忆日志与文档再生成脚本，非项目交付物）
+# 本地工作数据（AI 记忆，非项目交付物）
 .workbuddy/
+# 本机数据库备份与主从运维脚本（含真实数据与凭据，禁止提交）
+backups/
