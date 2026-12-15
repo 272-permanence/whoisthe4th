@@ -149,6 +149,12 @@ export function useTtsStream(): TtsStreamController {
   const receivedChunks: Uint8Array<ArrayBuffer>[] = [];
   /** 下一个待写入 SourceBuffer 的分片下标 */
   let nextAppendIndex = 0;
+  /** 句子播报队列：正在播报时新句子入队，当前播完自动续播下一句 */
+  const speechQueue: string[] = [];
+  /** playAudio 自动重试次数（避免因瞬时激活过期导致首句无声） */
+  let playRetryCount = 0;
+  const PLAY_RETRY_MAX = 3;
+  const PLAY_RETRY_DELAY_MS = 300;
 
   /**
    * 启动口型驱动采样
@@ -198,6 +204,8 @@ export function useTtsStream(): TtsStreamController {
     audioElement.addEventListener('ended', () => {
       stopLipSync();
       isStreaming.value = false;
+      // 当前句子播完，尝试播放队列中的下一句
+      playNextFromQueue();
     });
     const sourceNode = audioContext.createMediaElementSource(audioElement);
     sourceNode.connect(analyser);
@@ -207,20 +215,51 @@ export function useTtsStream(): TtsStreamController {
   /**
    * 播放音频
    * 音频分片到达晚于用户点击（SSE 存在网络延迟），此时浏览器可能已丢失用户手势上下文而拒绝自动播放，
-   * 因此被拦截时注册一次性的点击监听，用户再次点击页面即恢复播放。
+   * 因此被拦截时先自动重试数次，仍失败再注册一次性的点击监听，用户再次点击页面即恢复播放。
    */
   async function playAudio(): Promise<void> {
     if (audioElement === null) {
       return;
     }
+    // 确保 AudioContext 处于运行状态（自动播放被拦截时常因 context 挂起）
+    if (audioContext !== null && audioContext.state === 'suspended') {
+      try {
+        await audioContext.resume();
+      } catch {
+        /* 忽略，继续尝试播放 */
+      }
+    }
     try {
       await audioElement.play();
       detachUserUnlockRetry();
+      playRetryCount = 0;
       errorMessage.value = '';
       startLipSync();
     } catch {
+      // 自动重试：可能是瞬时激活刚过期，短暂延时后再试
+      if (playRetryCount < PLAY_RETRY_MAX) {
+        playRetryCount += 1;
+        window.setTimeout(() => {
+          void playAudio();
+        }, PLAY_RETRY_DELAY_MS);
+        return;
+      }
+      playRetryCount = 0;
       attachUserUnlockRetry();
     }
+  }
+
+  /**
+   * 从队列中取出下一句并开始播报
+   */
+  function playNextFromQueue(): void {
+    if (speechQueue.length === 0) {
+      return;
+    }
+    // 先释放上一句的播放资源，再启动下一句
+    releasePlayback();
+    const nextText = speechQueue.shift() as string;
+    startSpeaking(nextText);
   }
 
   /**
@@ -502,19 +541,11 @@ export function useTtsStream(): TtsStreamController {
   }
 
   /**
-   * 请求数字人播报指定文本
-   * @param text 待播报文本
+   * 内部：启动单句播报（不做排队判断，由 speak 控制）
+   * @param text 已清理过的待播报文本
    */
-  function speak(text: string): void {
-    // 先彻底结束上一次播报，避免多条流叠加
-    stop();
-    // 只朗读文字内容，去掉 Markdown 符号与表情，避免读出「星号」等符号名
-    const trimmed = toSpeechText(text);
-    // 纯符号/纯表情的分片直接跳过，否则 edge-tts 会因无音频内容报错
-    if (!hasSpeakableContent(trimmed)) {
-      return;
-    }
-    currentText = trimmed;
+  function startSpeaking(text: string): void {
+    currentText = text;
     errorMessage.value = '';
     isStreaming.value = true;
     preparePlayback();
@@ -522,9 +553,30 @@ export function useTtsStream(): TtsStreamController {
   }
 
   /**
+   * 请求数字人播报指定文本
+   * 正在播报时新句子进入队列，等当前句子播完后自动续播，避免把上一句掐断。
+   * @param text 待播报文本
+   */
+  function speak(text: string): void {
+    // 只朗读文字内容，去掉 Markdown 符号与表情，避免读出「星号」等符号名
+    const trimmed = toSpeechText(text);
+    // 纯符号/纯表情的分片直接跳过，否则 edge-tts 会因无音频内容报错
+    if (!hasSpeakableContent(trimmed)) {
+      return;
+    }
+    // 正在播报则入队等待，不要打断当前句子
+    if (isStreaming.value) {
+      speechQueue.push(trimmed);
+      return;
+    }
+    startSpeaking(trimmed);
+  }
+
+  /**
    * 立即停止播报并释放全部资源
    */
   function stop(): void {
+    speechQueue.length = 0;
     closeEventSource();
     reconnectCount = 0;
     lastSeq = 0;
@@ -534,6 +586,29 @@ export function useTtsStream(): TtsStreamController {
     isStreaming.value = false;
     releasePlayback();
   }
+
+  /**
+   * 用户首次交互（点击/按键/触摸）时解锁音频：
+   * 浏览器自动播放策略要求音频播放必须由用户手势触发，
+   * 在此统一捕获一次手势来 resume AudioContext，降低首句被拦截的概率。
+   */
+  let audioUnlocked = false;
+  function unlockAudioOnGesture(): void {
+    if (audioUnlocked) return;
+    const handler = (): void => {
+      audioUnlocked = true;
+      if (audioContext !== null && audioContext.state === 'suspended') {
+        void audioContext.resume();
+      }
+      document.removeEventListener('click', handler);
+      document.removeEventListener('keydown', handler);
+      document.removeEventListener('touchstart', handler);
+    };
+    document.addEventListener('click', handler);
+    document.addEventListener('keydown', handler);
+    document.addEventListener('touchstart', handler);
+  }
+  unlockAudioOnGesture();
 
   onBeforeUnmount(stop);
 

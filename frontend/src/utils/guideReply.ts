@@ -18,6 +18,16 @@ const SSE_EVENT_DONE = 'done';
 const SSE_EVENT_ERROR = 'error';
 
 /**
+ * 清除文本中的 markdown 星号标记（**加粗**、*斜体*、列表项前导 *），
+ * 避免对话气泡和 TTS 播报中出现裸 * 字符。
+ * @param text 原始文本
+ * @returns 去除所有 * 后的文本
+ */
+function stripAsterisks(text: string): string {
+  return text.replace(/\*/g, '');
+}
+
+/**
  * 分句回调：每当 LLM 生成一个完整句子时触发
  * @param sentence 当前生成的完整句子
  * @param fullText 截至目前的完整文本
@@ -134,7 +144,7 @@ export async function buildGuideReply(
                       if (/[。！？；\n]/.test(lastChar)) {
                         const newSentence = fullText.slice(lastSentenceEnd);
                         lastSentenceEnd = fullText.length;
-                        onSentence(newSentence, fullText);
+                        onSentence(stripAsterisks(newSentence), stripAsterisks(fullText));
                       }
                     }
                   }
@@ -143,6 +153,7 @@ export async function buildGuideReply(
                   if (json.fullContent) {
                     fullText = json.fullContent;
                   }
+                  fullText = stripAsterisks(fullText);
                   // 处理最后未完成的句子
                   if (onSentence && lastSentenceEnd < fullText.length) {
                     const remaining = fullText.slice(lastSentenceEnd);

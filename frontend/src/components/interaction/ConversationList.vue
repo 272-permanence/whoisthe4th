@@ -47,8 +47,8 @@ function renderText(text: string): string {
     .replace(/^#{1,6}\s+(.+)$/gm, '<strong class="md-heading">$1</strong>')
     // - 列表项统一为圆点
     .replace(/^(\s*)[-*+]\s+/gm, '$1• ')
-    // 兜底：流式输出时可能残留未闭合的 ** 标记
-    .replace(/\*\*/g, '')
+    // 兜底：流式输出时可能残留未闭合的 ** 或单个 * 标记，全部清除
+    .replace(/\*/g, '')
 }
 
 watch(
