@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useRouter, useRoute, RouterView } from 'vue-router';
-import { logout, getCachedUser } from '../../api/auth';
+import { logout as clearLocalAuth, getCachedUser } from '../../api/auth';
+import { useUserStore } from '../../stores/user';
 
 const router = useRouter();
 const route = useRoute();
+const userStore = useUserStore();
 const user = computed(() => getCachedUser());
 
 const menuItems = [
@@ -19,7 +21,11 @@ const menuItems = [
 ];
 
 function handleLogout() {
-  logout();
+  // 先清 Pinia store 的内存状态（关键！之前漏了这一步）
+  userStore.clearToken();
+  // 再清 localStorage 两套 key（auth.ts 已统一清理）
+  clearLocalAuth();
+  // 然后跳登录页
   router.replace('/login');
 }
 

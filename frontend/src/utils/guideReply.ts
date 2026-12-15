@@ -9,13 +9,13 @@
  *              成员B 已实现：调用后端 SSE 流式接口获取 LLM 回答，按分句回调支持边生成边播报。
  */
 
-import { API_BASE_URL } from '../constants/apiConstants'
-import { getTraceId } from '../common/apiClient'
+import { API_BASE_URL } from '../constants/apiConstants';
+import { getTraceId } from '../common/apiClient';
 
 /** 后端 SSE 事件类型 */
-const SSE_EVENT_TOKEN = 'token'
-const SSE_EVENT_DONE = 'done'
-const SSE_EVENT_ERROR = 'error'
+const SSE_EVENT_TOKEN = 'token';
+const SSE_EVENT_DONE = 'done';
+const SSE_EVENT_ERROR = 'error';
 
 /**
  * 分句回调：每当 LLM 生成一个完整句子时触发
@@ -30,28 +30,28 @@ export type SentenceCallback = (sentence: string, fullText: string) => void
  * @returns 解析出的事件列表
  */
 function parseSseChunk(chunk: string): Array<{ event: string; data: string }> {
-  const events: Array<{ event: string; data: string }> = []
-  let event = ''
-  let data = ''
+  const events: Array<{ event: string; data: string }> = [];
+  let event = '';
+  let data = '';
 
   for (const line of chunk.split('\n')) {
     if (line.startsWith('event:')) {
-      event = line.slice(6).trim()
+      event = line.slice(6).trim();
     } else if (line.startsWith('data:')) {
-      data = line.slice(5).trim()
+      data = line.slice(5).trim();
     } else if (line === '' && event !== '' && data !== '') {
-      events.push({ event, data })
-      event = ''
-      data = ''
+      events.push({ event, data });
+      event = '';
+      data = '';
     }
   }
 
   // 处理最后一个可能不完整的事件
   if (event !== '' && data !== '') {
-    events.push({ event, data })
+    events.push({ event, data });
   }
 
-  return events
+  return events;
 }
 
 /**
@@ -61,8 +61,8 @@ function parseSseChunk(chunk: string): Array<{ event: string; data: string }> {
  */
 export function splitSentences(text: string): string[] {
   // 中文分句：以 。！？；\n 为界，保留标点
-  const raw = text.split(/(?<=[。！？；\n])/)
-  return raw.map(s => s.trim()).filter(s => s.length > 0)
+  const raw = text.split(/(?<=[。！？；\n])/);
+  return raw.map(s => s.trim()).filter(s => s.length > 0);
 }
 
 /**
@@ -88,75 +88,75 @@ export async function buildGuideReply(
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-Trace-Id': getTraceId() },
           body: JSON.stringify({ message: question })
-        })
+        });
 
         if (!response.ok) {
-          throw new Error(`HTTP ${response.status}`)
+          throw new Error(`HTTP ${response.status}`);
         }
 
-        const reader = response.body?.getReader()
+        const reader = response.body?.getReader();
         if (!reader) {
-          throw new Error('无法读取响应流')
+          throw new Error('无法读取响应流');
         }
 
-        const decoder = new TextDecoder('utf-8')
-        let buffer = ''
-        let fullText = ''
-        let lastSentenceEnd = 0
+        const decoder = new TextDecoder('utf-8');
+        let buffer = '';
+        let fullText = '';
+        let lastSentenceEnd = 0;
 
-        while (true) {
-          const { done, value } = await reader.read()
-          if (done) break
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
 
-          buffer += decoder.decode(value, { stream: true })
+          buffer += decoder.decode(value, { stream: true });
 
           // 按 SSE 事件边界解析（以 \n\n 分隔）
-          let boundary: number
+          let boundary: number;
           while ((boundary = buffer.indexOf('\n\n')) !== -1) {
-            const eventChunk = buffer.slice(0, boundary).trim()
-            buffer = buffer.slice(boundary + 2)
+            const eventChunk = buffer.slice(0, boundary).trim();
+            buffer = buffer.slice(boundary + 2);
 
-            if (eventChunk === '' || eventChunk.startsWith(':')) continue
+            if (eventChunk === '' || eventChunk.startsWith(':')) continue;
 
             for (const { event, data } of parseSseChunk(eventChunk)) {
               try {
-                const json = JSON.parse(data)
+                const json = JSON.parse(data);
 
                 if (event === SSE_EVENT_TOKEN) {
-                  fullText += json.content
+                  fullText += json.content;
 
                   // 检查是否有新句子完成
                   if (onSentence) {
-                    const sentences = splitSentences(fullText.slice(lastSentenceEnd))
+                    const sentences = splitSentences(fullText.slice(lastSentenceEnd));
                     if (sentences.length > 0) {
-                      const lastChar = fullText.slice(-1)
+                      const lastChar = fullText.slice(-1);
                       // 当前文本以标点结尾，说明有完整句子
                       if (/[。！？；\n]/.test(lastChar)) {
-                        const newSentence = fullText.slice(lastSentenceEnd)
-                        lastSentenceEnd = fullText.length
-                        onSentence(newSentence, fullText)
+                        const newSentence = fullText.slice(lastSentenceEnd);
+                        lastSentenceEnd = fullText.length;
+                        onSentence(newSentence, fullText);
                       }
                     }
                   }
                 } else if (event === SSE_EVENT_DONE) {
                   // 流结束，如果有 fullContent 则以它为准
                   if (json.fullContent) {
-                    fullText = json.fullContent
+                    fullText = json.fullContent;
                   }
                   // 处理最后未完成的句子
                   if (onSentence && lastSentenceEnd < fullText.length) {
-                    const remaining = fullText.slice(lastSentenceEnd)
+                    const remaining = fullText.slice(lastSentenceEnd);
                     if (remaining.trim().length > 0) {
-                      onSentence(remaining, fullText)
+                      onSentence(remaining, fullText);
                     }
                   }
-                  resolve(fullText)
-                  return
+                  resolve(fullText);
+                  return;
                 } else if (event === SSE_EVENT_ERROR) {
-                  const errMsg = json.message || '服务出错'
-                  onError?.(errMsg)
-                  reject(new Error(errMsg))
-                  return
+                  const errMsg = json.message || '服务出错';
+                  onError?.(errMsg);
+                  reject(new Error(errMsg));
+                  return;
                 }
               } catch {
                 // 忽略无法解析的 JSON 行
@@ -166,14 +166,14 @@ export async function buildGuideReply(
         }
 
         // 流意外结束（未收到 done）
-        resolve(fullText)
+        resolve(fullText);
       } catch (error) {
-        const errMsg = error instanceof Error ? error.message : '网络请求失败'
-        onError?.(errMsg)
-        reject(error instanceof Error ? error : new Error(errMsg))
+        const errMsg = error instanceof Error ? error.message : '网络请求失败';
+        onError?.(errMsg);
+        reject(error instanceof Error ? error : new Error(errMsg));
       }
-    })()
-  })
+    })();
+  });
 }
 
 /**
@@ -181,5 +181,5 @@ export async function buildGuideReply(
  * @deprecated 请使用流式版本 buildGuideReply(question, onSentence, onError)
  */
 export function buildGuideReplySync(question: string): string {
-  return `收到你的问题：「${question}」。我是西湖景区导览数字人小导，很高兴为你服务。`
+  return `收到你的问题：「${question}」。我是西湖景区导览数字人小导，很高兴为你服务。`;
 }

@@ -5,17 +5,17 @@
  * @description 基于 MediaRecorder 采集麦克风音频，基于 Web Audio API 做实时电平检测与静音自动断句（VAD），
  *              停止录音后统一编码为 16kHz 单声道 WAV 并回调上层，用于上传后端做语音识别。
  */
-import { onBeforeUnmount, readonly, ref, type Ref } from 'vue'
+import { onBeforeUnmount, readonly, ref, type Ref } from 'vue';
 import {
   LEVEL_DISPLAY_RMS_MAX,
   MAX_RECORDING_MS,
   VAD_SAMPLE_INTERVAL_MS,
   VAD_SILENCE_STOP_MS,
   VAD_SPEECH_RMS_THRESHOLD
-} from '../constants/interactionConstants'
-import type { VadState } from '../types/interaction'
-import { computeRms } from '../utils/audioLevel'
-import { encodeToWav16kMono } from '../utils/wavEncoder'
+} from '../constants/interactionConstants';
+import type { VadState } from '../types/interaction';
+import { computeRms } from '../utils/audioLevel';
+import { encodeToWav16kMono } from '../utils/wavEncoder';
 
 /** 语音采集参数 */
 export interface AudioCaptureOptions {
@@ -42,16 +42,16 @@ export interface AudioCaptureController {
 }
 
 /** 优先使用的录音编码格式，按浏览器支持情况回退 */
-const PREFERRED_MIME_TYPES = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']
+const PREFERRED_MIME_TYPES = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'];
 /** AnalyserNode 的 FFT 大小 */
-const ANALYSER_FFT_SIZE = 1024
+const ANALYSER_FFT_SIZE = 1024;
 
 /**
  * 挑选当前浏览器支持的录音格式
  * @returns 支持的 MIME 类型，均不支持时返回 undefined（交给浏览器自行决定）
  */
 function pickRecorderMimeType(): string | undefined {
-  return PREFERRED_MIME_TYPES.find((type) => MediaRecorder.isTypeSupported(type))
+  return PREFERRED_MIME_TYPES.find((type) => MediaRecorder.isTypeSupported(type));
 }
 
 /**
@@ -60,43 +60,43 @@ function pickRecorderMimeType(): string | undefined {
  * @returns 采集控制器
  */
 export function useAudioCapture(options: AudioCaptureOptions): AudioCaptureController {
-  const isRecording = ref(false)
-  const vadState = ref<VadState>('idle')
-  const level = ref(0)
-  const errorMessage = ref('')
+  const isRecording = ref(false);
+  const vadState = ref<VadState>('idle');
+  const level = ref(0);
+  const errorMessage = ref('');
 
-  let mediaRecorder: MediaRecorder | null = null
-  let mediaStream: MediaStream | null = null
-  let audioContext: AudioContext | null = null
-  let analyser: AnalyserNode | null = null
-  let analyserBuffer: Uint8Array<ArrayBuffer> | null = null
-  let vadTimer: number | null = null
-  let recordedChunks: Blob[] = []
-  let hasDetectedSpeech = false
-  let lastSpeechAt = 0
-  let recordingStartedAt = 0
-  let isStopping = false
+  let mediaRecorder: MediaRecorder | null = null;
+  let mediaStream: MediaStream | null = null;
+  let audioContext: AudioContext | null = null;
+  let analyser: AnalyserNode | null = null;
+  let analyserBuffer: Uint8Array<ArrayBuffer> | null = null;
+  let vadTimer: number | null = null;
+  let recordedChunks: Blob[] = [];
+  let hasDetectedSpeech = false;
+  let lastSpeechAt = 0;
+  let recordingStartedAt = 0;
+  let isStopping = false;
 
   /**
    * 释放采集相关资源并复位状态
    */
   function releaseResources(): void {
     if (vadTimer !== null) {
-      window.clearInterval(vadTimer)
-      vadTimer = null
+      window.clearInterval(vadTimer);
+      vadTimer = null;
     }
-    mediaStream?.getTracks().forEach((track) => track.stop())
-    mediaStream = null
-    mediaRecorder = null
-    analyser = null
-    analyserBuffer = null
+    mediaStream?.getTracks().forEach((track) => track.stop());
+    mediaStream = null;
+    mediaRecorder = null;
+    analyser = null;
+    analyserBuffer = null;
     if (audioContext !== null) {
-      void audioContext.close()
-      audioContext = null
+      void audioContext.close();
+      audioContext = null;
     }
-    level.value = 0
-    vadState.value = 'idle'
-    isRecording.value = false
+    level.value = 0;
+    vadState.value = 'idle';
+    isRecording.value = false;
   }
 
   /**
@@ -104,31 +104,31 @@ export function useAudioCapture(options: AudioCaptureOptions): AudioCaptureContr
    */
   function runVadTick(): void {
     if (analyser === null || analyserBuffer === null) {
-      return
+      return;
     }
-    analyser.getByteTimeDomainData(analyserBuffer)
-    const rms = computeRms(analyserBuffer)
-    level.value = Math.min(1, rms / LEVEL_DISPLAY_RMS_MAX)
+    analyser.getByteTimeDomainData(analyserBuffer);
+    const rms = computeRms(analyserBuffer);
+    level.value = Math.min(1, rms / LEVEL_DISPLAY_RMS_MAX);
 
-    const now = Date.now()
+    const now = Date.now();
     if (rms >= VAD_SPEECH_RMS_THRESHOLD) {
-      hasDetectedSpeech = true
-      lastSpeechAt = now
-      vadState.value = 'speech'
-      return
+      hasDetectedSpeech = true;
+      lastSpeechAt = now;
+      vadState.value = 'speech';
+      return;
     }
     if (hasDetectedSpeech) {
-      vadState.value = 'silence'
+      vadState.value = 'silence';
     }
-    const silenceReachedEnd = hasDetectedSpeech && now - lastSpeechAt >= VAD_SILENCE_STOP_MS
-    const reachedMaxDuration = now - recordingStartedAt >= MAX_RECORDING_MS
+    const silenceReachedEnd = hasDetectedSpeech && now - lastSpeechAt >= VAD_SILENCE_STOP_MS;
+    const reachedMaxDuration = now - recordingStartedAt >= MAX_RECORDING_MS;
     if (!silenceReachedEnd && !reachedMaxDuration) {
-      return
+      return;
     }
     if (!hasDetectedSpeech) {
-      errorMessage.value = '未检测到有效语音，请靠近麦克风后重试'
+      errorMessage.value = '未检测到有效语音，请靠近麦克风后重试';
     }
-    void stopRecording()
+    void stopRecording();
   }
 
   /**
@@ -137,40 +137,40 @@ export function useAudioCapture(options: AudioCaptureOptions): AudioCaptureContr
    */
   async function startRecording(): Promise<void> {
     if (isRecording.value) {
-      return
+      return;
     }
-    errorMessage.value = ''
+    errorMessage.value = '';
     try {
       mediaStream = await navigator.mediaDevices.getUserMedia({
         audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true }
-      })
+      });
       // 采集流同时接入 Web Audio 分析节点，用于实时电平与 VAD 判断
-      audioContext = new AudioContext()
-      const sourceNode = audioContext.createMediaStreamSource(mediaStream)
-      analyser = audioContext.createAnalyser()
-      analyser.fftSize = ANALYSER_FFT_SIZE
-      sourceNode.connect(analyser)
-      analyserBuffer = new Uint8Array(analyser.fftSize)
+      audioContext = new AudioContext();
+      const sourceNode = audioContext.createMediaStreamSource(mediaStream);
+      analyser = audioContext.createAnalyser();
+      analyser.fftSize = ANALYSER_FFT_SIZE;
+      sourceNode.connect(analyser);
+      analyserBuffer = new Uint8Array(analyser.fftSize);
 
-      const mimeType = pickRecorderMimeType()
-      mediaRecorder = mimeType === undefined ? new MediaRecorder(mediaStream) : new MediaRecorder(mediaStream, { mimeType })
-      recordedChunks = []
+      const mimeType = pickRecorderMimeType();
+      mediaRecorder = mimeType === undefined ? new MediaRecorder(mediaStream) : new MediaRecorder(mediaStream, { mimeType });
+      recordedChunks = [];
       mediaRecorder.addEventListener('dataavailable', (event: BlobEvent) => {
         if (event.data.size > 0) {
-          recordedChunks.push(event.data)
+          recordedChunks.push(event.data);
         }
-      })
-      mediaRecorder.start()
+      });
+      mediaRecorder.start();
 
-      hasDetectedSpeech = false
-      lastSpeechAt = 0
-      recordingStartedAt = Date.now()
-      isRecording.value = true
-      vadState.value = 'silence'
-      vadTimer = window.setInterval(runVadTick, VAD_SAMPLE_INTERVAL_MS)
+      hasDetectedSpeech = false;
+      lastSpeechAt = 0;
+      recordingStartedAt = Date.now();
+      isRecording.value = true;
+      vadState.value = 'silence';
+      vadTimer = window.setInterval(runVadTick, VAD_SAMPLE_INTERVAL_MS);
     } catch (error) {
-      errorMessage.value = error instanceof Error ? `无法访问麦克风：${error.message}` : '无法访问麦克风'
-      releaseResources()
+      errorMessage.value = error instanceof Error ? `无法访问麦克风：${error.message}` : '无法访问麦克风';
+      releaseResources();
     }
   }
 
@@ -178,33 +178,33 @@ export function useAudioCapture(options: AudioCaptureOptions): AudioCaptureContr
    * 停止录音：编码为 WAV 后交给上层做语音识别
    */
   async function stopRecording(): Promise<void> {
-    const recorder = mediaRecorder
+    const recorder = mediaRecorder;
     if (recorder === null || recorder.state === 'inactive' || isStopping) {
-      return
+      return;
     }
-    isStopping = true
-    const detectedSpeech = hasDetectedSpeech
-    const recordedChunksSnapshot = recordedChunks
+    isStopping = true;
+    const detectedSpeech = hasDetectedSpeech;
+    const recordedChunksSnapshot = recordedChunks;
     const blob = await new Promise<Blob>((resolve) => {
       recorder.addEventListener(
         'stop',
         () => {
-          resolve(new Blob(recordedChunksSnapshot, { type: recorder.mimeType }))
+          resolve(new Blob(recordedChunksSnapshot, { type: recorder.mimeType }));
         },
         { once: true }
-      )
-      recorder.stop()
-    })
-    releaseResources()
-    isStopping = false
+      );
+      recorder.stop();
+    });
+    releaseResources();
+    isStopping = false;
     if (!detectedSpeech) {
-      return
+      return;
     }
     try {
-      const wav = await encodeToWav16kMono(blob)
-      await options.onSpeechEnd(wav)
+      const wav = await encodeToWav16kMono(blob);
+      await options.onSpeechEnd(wav);
     } catch (error) {
-      errorMessage.value = error instanceof Error ? error.message : '录音处理失败'
+      errorMessage.value = error instanceof Error ? error.message : '录音处理失败';
     }
   }
 
@@ -212,10 +212,10 @@ export function useAudioCapture(options: AudioCaptureOptions): AudioCaptureContr
    * 释放全部资源
    */
   function dispose(): void {
-    releaseResources()
+    releaseResources();
   }
 
-  onBeforeUnmount(dispose)
+  onBeforeUnmount(dispose);
 
   return {
     isRecording: readonly(isRecording),
@@ -225,5 +225,5 @@ export function useAudioCapture(options: AudioCaptureOptions): AudioCaptureContr
     startRecording,
     stopRecording,
     dispose
-  }
+  };
 }

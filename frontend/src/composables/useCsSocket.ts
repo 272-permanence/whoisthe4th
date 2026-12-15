@@ -89,7 +89,7 @@ export interface UseCsSocketReturn {
 }
 
 /** 单例：全局 socket 实例，避免多次 connect */
-let _socket: Socket | null = null
+let _socket: Socket | null = null;
 
 /**
  * 客服当前正在查看的会话 ID（conversationId）
@@ -140,7 +140,7 @@ export function useCsSocket() {
       // 客服视角：服务端会把所有用户的消息推给全部管理员，
       // 这里只接收当前打开会话的消息，其余会话靠左侧未读红点提示
       if (identity.value?.role === 'agent' && _activeConversationId !== msg.conversationId) {
-        return
+        return;
       }
       messages.value.push(msg);
     });

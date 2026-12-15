@@ -1,0 +1,1410 @@
+[
+ {
+  "m": "POST",
+  "p": "/api/v1/chat/stream",
+  "f": "routes/chat.ts",
+  "d": "POST /api/v1/chat/stream  ——  SSE 流式接口 入参兼容两种格式： 单轮对话: { message: string } 多轮对话: { messages: [{ role: 'user'|'assistant', content: string }, ...] }",
+  "a": [],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "POST",
+  "p": "/api/v1/analytics/log",
+  "f": "analytics/routes.ts",
+  "d": " POST /api/v1/analytics/log 埋点采集：接收前端上报的交互日志，做情感分析后存入 MySQL ",
+  "a": [],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/analytics/stats",
+  "f": "analytics/routes.ts",
+  "d": " GET /api/v1/analytics/stats 获取当前统计数据（前端初次加载时调用） ",
+  "a": [],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/analytics/stream",
+  "f": "analytics/routes.ts",
+  "d": " GET /api/v1/analytics/stream SSE 实时推送统计数据 ",
+  "a": [],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/analytics/audit/login-abnormal",
+  "f": "analytics/routes.ts",
+  "d": " GET /api/v1/analytics/audit/login-abnormal 同一 IP 1 小时内 ≥3 次登录失败（暴力破解嫌疑） ",
+  "a": [],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/analytics/audit/sensitive-ops",
+  "f": "analytics/routes.ts",
+  "d": " GET /api/v1/analytics/audit/sensitive-ops 管理员敏感操作：删除/修改景点、修改用户权限等 ",
+  "a": [],
+  "q": [
+   "limit"
+  ],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/analytics/behaviors/hot-pois",
+  "f": "analytics/routes.ts",
+  "d": " GET /api/v1/analytics/behaviors/hot-pois 热门景点 Top10（按 operation_log 中访问 poi/:id 的次数统计） ",
+  "a": [],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/analytics/behaviors/path",
+  "f": "analytics/routes.ts",
+  "d": " GET /api/v1/analytics/behaviors/path 用户行为路径（按 traceId 串联的操作序列） query: traceId（可选，指定则返回该 trace 的完整序列；否则返回最近 N 条 trace 的路径） ",
+  "a": [],
+  "q": [
+   "limit",
+   "traceId"
+  ],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/analytics/behaviors/active-hours",
+  "f": "analytics/routes.ts",
+  "d": " GET /api/v1/analytics/behaviors/active-hours 活跃时段分布（按小时聚合 operation_log） ",
+  "a": [],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/analytics/users",
+  "f": "analytics/routes.ts",
+  "d": " GET /api/v1/analytics/users 有埋点数据的用户列表（按事件数倒序），供大屏画像 Tab 选择 ",
+  "a": [],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/analytics/users/profile",
+  "f": "analytics/routes.ts",
+  "d": " GET /api/v1/analytics/users/profile?userId=1&days=7 单个用户的行为画像：五类行为计数、平均停留、活跃时段、偏好对象、标签 ",
+  "a": [],
+  "q": [
+   "days",
+   "userId"
+  ],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/analytics/recommend/related-pois",
+  "f": "analytics/routes.ts",
+  "d": " GET /api/v1/analytics/recommend/related-pois?poiId=XX 「看过这个景点的人还看过」—— 基于相同 traceId 下的其他 poi 访问记录 ",
+  "a": [],
+  "q": [
+   "limit",
+   "poiId"
+  ],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "POST",
+  "p": "/api/v1/asr-tts/asr",
+  "f": "routes/asrTts.ts",
+  "d": "语音转文字：multipart/form-data，音频字段名固定为 audio */",
+  "a": [],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/asr-tts/tts/stream",
+  "f": "routes/asrTts.ts",
+  "d": " 旧的 TTS SSE 路径（带多余的 asr-tts 前缀），重定向到新的 /api/v1/tts/stream。 保留一个版本再删 —— 等全组客户端都改完就移掉。 ",
+  "a": [],
+  "q": [
+   "text"
+  ],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/tts/stream",
+  "f": "routes/tts.ts",
+  "d": "文字转语音：SSE 流式接口，text 通过查询参数传入 */",
+  "a": [],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/navigation/route",
+  "f": "routes/navigation.ts",
+  "d": "GET /api/v1/navigation/route?origin=lng,lat&destination=lng,lat&mode=walking|driving */",
+  "a": [],
+  "q": [
+   "destination",
+   "mode",
+   "origin"
+  ],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "POST",
+  "p": "/api/v1/kb/documents",
+  "f": "routes/kb.ts",
+  "d": " 上传文档并触发异步入库 POST /api/v1/kb/documents ",
+  "a": [],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/kb/tasks/:taskId",
+  "f": "routes/kb.ts",
+  "d": " 查询入库任务快照 GET /api/v1/kb/tasks/:taskId ",
+  "a": [],
+  "q": [],
+  "params": [
+   "taskId"
+  ],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/kb/tasks/:taskId/progress",
+  "f": "routes/kb.ts",
+  "d": " 订阅入库进度（SSE） GET /api/v1/kb/tasks/:taskId/progress 事件格式：event: progress / data: {\"percent\":45,\"stage\":\"chunking\"} ",
+  "a": [],
+  "q": [],
+  "params": [
+   "taskId"
+  ],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/kb/documents",
+  "f": "routes/kb.ts",
+  "d": " 查询知识库文档列表 GET /api/v1/kb/documents ",
+  "a": [],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "DELETE",
+  "p": "/api/v1/kb/documents/:documentId",
+  "f": "routes/kb.ts",
+  "d": " 删除文档及其向量 DELETE /api/v1/kb/documents/:documentId ",
+  "a": [],
+  "q": [],
+  "params": [
+   "documentId"
+  ],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "POST",
+  "p": "/api/v1/kb/documents/:documentId/reindex",
+  "f": "routes/kb.ts",
+  "d": " 重建文档索引 POST /api/v1/kb/documents/:documentId/reindex ",
+  "a": [],
+  "q": [],
+  "params": [
+   "documentId"
+  ],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "POST",
+  "p": "/api/v1/kb/search",
+  "f": "routes/kb.ts",
+  "d": " 知识库语义检索（联调自检 / 供成员B 的 RAG 复用） POST /api/v1/kb/search ",
+  "a": [],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "POST",
+  "p": "/api/v1/auth/login",
+  "f": "routes/auth.ts",
+  "d": " POST /api/v1/auth/login 密码登录通道：图形验证码 FIRST → bcrypt → JWT 反爬虫：IP 限流 + 账号锁定 + 登录失败 IP 计数器 ",
+  "a": [],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/auth/check-username/:username",
+  "f": "routes/auth.ts",
+  "d": " GET /api/v1/auth/check-username/:username —— 用户名实时查重（注册体验优化） 返回 { code: 0, data: { exists: boolean } }，nickname 不参与唯一性校验 ",
+  "a": [],
+  "q": [],
+  "params": [
+   "username"
+  ],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "POST",
+  "p": "/api/v1/auth/register",
+  "f": "routes/auth.ts",
+  "d": " POST /api/v1/auth/register 开放注册：只允许 user 角色，图形验证码 + IP 限流 ",
+  "a": [],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/auth/me",
+  "f": "routes/auth.ts",
+  "d": "GET /api/v1/auth/me —— 获取当前登录用户 */",
+  "a": [
+   "requireAuth"
+  ],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/auth/lock-debug",
+  "f": "routes/auth.ts",
+  "d": " GET /api/v1/auth/lock-debug —— 调试接口：查看当前所有账号锁定状态 仅 admin 可访问，防止泄露用户隐私。 ",
+  "a": [
+   "requireAuth",
+   "requireAdmin"
+  ],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/auth/captcha",
+  "f": "routes/unifiedAuth.ts",
+  "d": "GET /api/v1/auth/captcha —— 获取图形验证码 */",
+  "a": [],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/auth/providers",
+  "f": "routes/unifiedAuth.ts",
+  "d": " GET /api/v1/auth/providers —— 返回各通道当前模式（mock / smtp / sms / real） 前端据此显示\"演示模式\"标识。 ",
+  "a": [],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "POST",
+  "p": "/api/v1/auth/email/code",
+  "f": "routes/unifiedAuth.ts",
+  "d": "POST /api/v1/auth/email/code —— 发送邮箱验证码 */",
+  "a": [],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "POST",
+  "p": "/api/v1/auth/email/login",
+  "f": "routes/unifiedAuth.ts",
+  "d": "POST /api/v1/auth/email/login —— 邮箱验证码登录 */",
+  "a": [],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "POST",
+  "p": "/api/v1/auth/phone/code",
+  "f": "routes/unifiedAuth.ts",
+  "d": "POST /api/v1/auth/phone/code —— 发送短信验证码 */",
+  "a": [],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "POST",
+  "p": "/api/v1/auth/phone/login",
+  "f": "routes/unifiedAuth.ts",
+  "d": "POST /api/v1/auth/phone/login —— 手机号验证码登录 */",
+  "a": [],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/auth/sso/config",
+  "f": "routes/unifiedAuth.ts",
+  "d": "GET /api/v1/auth/sso/config —— 前端点\"前往统一认证\"时读这个拿 redirectUrl */",
+  "a": [],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "POST",
+  "p": "/api/v1/auth/sso/consume",
+  "f": "routes/unifiedAuth.ts",
+  "d": "POST /api/v1/auth/sso/consume —— 前端回调页拿 ticket 后调这个换 JWT */",
+  "a": [],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "POST",
+  "p": "/api/v1/auth/sso/mock-login",
+  "f": "routes/unifiedAuth.ts",
+  "d": "POST /api/v1/auth/sso/mock-login —— 保留兼容（某些地方可能还在调） */",
+  "a": [],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "POST",
+  "p": "/api/v1/auth/wechat/qr",
+  "f": "routes/unifiedAuth.ts",
+  "d": "POST /api/v1/auth/wechat/qr —— 创建扫码会话 */",
+  "a": [],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/auth/wechat/qr/:sceneId",
+  "f": "routes/unifiedAuth.ts",
+  "d": "GET /api/v1/auth/wechat/qr/:sceneId —— 轮询扫码状态 */",
+  "a": [],
+  "q": [],
+  "params": [
+   "sceneId"
+  ],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "POST",
+  "p": "/api/v1/auth/wechat/qr/:sceneId/mock-scan",
+  "f": "routes/unifiedAuth.ts",
+  "d": "POST /api/v1/auth/wechat/qr/:sceneId/mock-scan —— mock：模拟扫码 */",
+  "a": [],
+  "q": [],
+  "params": [
+   "sceneId"
+  ],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "POST",
+  "p": "/api/v1/auth/wechat/qr/:sceneId/mock-confirm",
+  "f": "routes/unifiedAuth.ts",
+  "d": "POST /api/v1/auth/wechat/qr/:sceneId/mock-confirm —— mock：模拟确认登录 */",
+  "a": [],
+  "q": [],
+  "params": [
+   "sceneId"
+  ],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/auth/wechat/scan",
+  "f": "routes/unifiedAuth.ts",
+  "d": " GET /api/v1/auth/wechat/scan?sceneId=xxx —— 微信扫一扫打开的真实登录入口页（零资质演示模式）  用户手机微信扫码 → 微信浏览器打开这个 URL → 后端自动 simulateWechatScan + simulateWechatConfirm → 返回一个简洁的手机端\"登录成功\"提示页 → 电脑端前端轮询看到 confirmed + login → ",
+  "a": [],
+  "q": [
+   "sceneId"
+  ],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "POST",
+  "p": "/api/v1/auth/cert/login",
+  "f": "routes/unifiedAuth.ts",
+  "d": "POST /api/v1/auth/cert/login（multipart/form-data，字段名 cert） */",
+  "a": [],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/sso-platform/login",
+  "f": "routes/ssoPlatform.ts",
+  "d": "GET /sso-platform/login?service=xxx */",
+  "a": [],
+  "q": [
+   "service"
+  ],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "POST",
+  "p": "/sso-platform/login",
+  "f": "routes/ssoPlatform.ts",
+  "d": "POST /sso-platform/login（表单提交 → 颁发 ticket → 302 跳回 service） */",
+  "a": [],
+  "q": [
+   "service"
+  ],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/sso-platform/consume",
+  "f": "routes/ssoPlatform.ts",
+  "d": "GET /sso-platform/consume?ticket=xxx（主系统内部调，消费票据换 uid） */",
+  "a": [],
+  "q": [
+   "ticket"
+  ],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/products/",
+  "f": "routes/product.ts",
+  "d": "公开：商品列表（可选 category 过滤） */",
+  "a": [],
+  "q": [
+   "category"
+  ],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/products/:id",
+  "f": "routes/product.ts",
+  "d": "公开：商品详情 */",
+  "a": [],
+  "q": [],
+  "params": [
+   "id"
+  ],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "POST",
+  "p": "/api/v1/products/",
+  "f": "routes/product.ts",
+  "d": "创建商品（需要 admin） */",
+  "a": [
+   "requireRole"
+  ],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "PUT",
+  "p": "/api/v1/products/:id",
+  "f": "routes/product.ts",
+  "d": "更新商品（需要 admin） */",
+  "a": [
+   "requireRole"
+  ],
+  "q": [],
+  "params": [
+   "id"
+  ],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "DELETE",
+  "p": "/api/v1/products/:id",
+  "f": "routes/product.ts",
+  "d": "删除商品（需要 admin） */",
+  "a": [
+   "requireRole"
+  ],
+  "q": [],
+  "params": [
+   "id"
+  ],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/content/:type",
+  "f": "routes/content.ts",
+  "d": "GET /api/v1/content/:type - 公开列表（仅 published=1，按 sort_order 升序） */",
+  "a": [],
+  "q": [],
+  "params": [
+   "type"
+  ],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/admin/content/",
+  "f": "routes/adminContent.ts",
+  "d": "GET / - 全量列表（含未发布，可按 type 过滤） */",
+  "a": [
+   "需登录 JWT",
+   "需管理员"
+  ],
+  "q": [
+   "type"
+  ],
+  "params": [],
+  "hdr": [],
+  "data": [],
+  "guard_note": "模块级 router.use 守卫"
+ },
+ {
+  "m": "POST",
+  "p": "/api/v1/admin/content/",
+  "f": "routes/adminContent.ts",
+  "d": "POST / - 新建 */",
+  "a": [
+   "需登录 JWT",
+   "需管理员"
+  ],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": [],
+  "guard_note": "模块级 router.use 守卫"
+ },
+ {
+  "m": "PUT",
+  "p": "/api/v1/admin/content/:id",
+  "f": "routes/adminContent.ts",
+  "d": "PUT /:id - 更新 */",
+  "a": [
+   "需登录 JWT",
+   "需管理员"
+  ],
+  "q": [],
+  "params": [
+   "id"
+  ],
+  "hdr": [],
+  "data": [],
+  "guard_note": "模块级 router.use 守卫"
+ },
+ {
+  "m": "DELETE",
+  "p": "/api/v1/admin/content/:id",
+  "f": "routes/adminContent.ts",
+  "d": "DELETE /:id - 软删除（置 published=0） */",
+  "a": [
+   "需登录 JWT",
+   "需管理员"
+  ],
+  "q": [],
+  "params": [
+   "id"
+  ],
+  "hdr": [],
+  "data": [],
+  "guard_note": "模块级 router.use 守卫"
+ },
+ {
+  "m": "POST",
+  "p": "/api/v1/admin/content/:id/publish",
+  "f": "routes/adminContent.ts",
+  "d": "POST /:id/publish - 切换上下架 */",
+  "a": [
+   "需登录 JWT",
+   "需管理员"
+  ],
+  "q": [],
+  "params": [
+   "id"
+  ],
+  "hdr": [],
+  "data": [],
+  "guard_note": "模块级 router.use 守卫"
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/admin/users/",
+  "f": "routes/user.ts",
+  "d": "GET /api/v1/admin/users - 列表 */",
+  "a": [
+   "需登录 JWT",
+   "需管理员"
+  ],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": [],
+  "guard_note": "模块级 router.use 守卫"
+ },
+ {
+  "m": "POST",
+  "p": "/api/v1/admin/users/",
+  "f": "routes/user.ts",
+  "d": "POST /api/v1/admin/users - 新增账号（可新建 admin，防滥用：只能由已有 admin 调此接口） */",
+  "a": [
+   "需登录 JWT",
+   "需管理员"
+  ],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": [],
+  "guard_note": "模块级 router.use 守卫"
+ },
+ {
+  "m": "PUT",
+  "p": "/api/v1/admin/users/:id",
+  "f": "routes/user.ts",
+  "d": "PUT /api/v1/admin/users/:id - 修改角色/昵称/状态 */",
+  "a": [
+   "需登录 JWT",
+   "需管理员"
+  ],
+  "q": [],
+  "params": [
+   "id"
+  ],
+  "hdr": [],
+  "data": [],
+  "guard_note": "模块级 router.use 守卫"
+ },
+ {
+  "m": "POST",
+  "p": "/api/v1/admin/users/:id/reset-password",
+  "f": "routes/user.ts",
+  "d": "POST /api/v1/admin/users/:id/reset-password - 重置密码 */",
+  "a": [
+   "需登录 JWT",
+   "需管理员"
+  ],
+  "q": [],
+  "params": [
+   "id"
+  ],
+  "hdr": [],
+  "data": [],
+  "guard_note": "模块级 router.use 守卫"
+ },
+ {
+  "m": "POST",
+  "p": "/api/v1/admin/upload/",
+  "f": "routes/upload.ts",
+  "d": "POST / - 上传图片，字段名 image，返回 { url } */",
+  "a": [
+   "需登录 JWT",
+   "需管理员"
+  ],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": [],
+  "guard_note": "模块级 router.use 守卫"
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/search/",
+  "f": "search/routes.ts",
+  "d": "全文 / 语义 / 纠错检索 */",
+  "a": [],
+  "q": [
+   "category",
+   "kind",
+   "mode",
+   "page",
+   "q",
+   "size"
+  ],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/search/suggest",
+  "f": "search/routes.ts",
+  "d": "搜索联想 */",
+  "a": [],
+  "q": [
+   "kind",
+   "limit",
+   "q"
+  ],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/search/deep",
+  "f": "search/routes.ts",
+  "d": "千万级深分页 */",
+  "a": [],
+  "q": [
+   "from",
+   "mode",
+   "size"
+  ],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/search/health",
+  "f": "search/routes.ts",
+  "d": "索引 + 同步状态 */",
+  "a": [],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "POST",
+  "p": "/api/v1/search/admin/reindex",
+  "f": "search/routes.ts",
+  "d": "全量重建业务索引（双写之外的第二条链路） */",
+  "a": [
+   "requireAuth",
+   "requireRole('admin')"
+  ],
+  "q": [
+   "recreate"
+  ],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "POST",
+  "p": "/api/v1/search/admin/sync",
+  "f": "search/routes.ts",
+  "d": "手动触发一次增量同步（便于演示 Canal 式消费） */",
+  "a": [
+   "requireAuth",
+   "requireRole('admin')"
+  ],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "POST",
+  "p": "/api/v1/search/admin/seed",
+  "f": "search/routes.ts",
+  "d": "启动千万级数据灌入（后台执行，轮询 /admin/seed/status 看进度） */",
+  "a": [
+   "requireAuth",
+   "requireRole('admin')"
+  ],
+  "q": [
+   "count"
+  ],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/search/admin/seed/status",
+  "f": "search/routes.ts",
+  "d": "灌数进度 */",
+  "a": [],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "POST",
+  "p": "/api/v1/lost-found/",
+  "f": "routes/lostFound.ts",
+  "d": "",
+  "a": [],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/lost-found/",
+  "f": "routes/lostFound.ts",
+  "d": "",
+  "a": [],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/lost-found/:id",
+  "f": "routes/lostFound.ts",
+  "d": "",
+  "a": [],
+  "q": [],
+  "params": [
+   "id"
+  ],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "PUT",
+  "p": "/api/v1/lost-found/:id",
+  "f": "routes/lostFound.ts",
+  "d": "",
+  "a": [],
+  "q": [],
+  "params": [
+   "id"
+  ],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "PATCH",
+  "p": "/api/v1/lost-found/:id/status",
+  "f": "routes/lostFound.ts",
+  "d": "",
+  "a": [],
+  "q": [],
+  "params": [
+   "id"
+  ],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "DELETE",
+  "p": "/api/v1/lost-found/:id",
+  "f": "routes/lostFound.ts",
+  "d": "",
+  "a": [],
+  "q": [],
+  "params": [
+   "id"
+  ],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/home/",
+  "f": "routes/home.ts",
+  "d": "",
+  "a": [],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/home/products",
+  "f": "routes/home.ts",
+  "d": "",
+  "a": [],
+  "q": [
+   "category"
+  ],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/home/products/favorites",
+  "f": "routes/home.ts",
+  "d": "======================== GET /products/favorites 我的收藏（注意必须放在 /products/:id 之前，否则被 :id 吞掉） ========================",
+  "a": [],
+  "q": [
+   "userId"
+  ],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/home/products/:id",
+  "f": "routes/home.ts",
+  "d": "======================== GET /products/:id 商品详情（公开，带 userId 时回显点赞/收藏状态） ========================",
+  "a": [],
+  "q": [
+   "userId"
+  ],
+  "params": [
+   "id"
+  ],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "POST",
+  "p": "/api/v1/home/products/:id/like",
+  "f": "routes/home.ts",
+  "d": "======================== POST /products/:id/like 点赞（MySQL 持久化 + 去重） ========================",
+  "a": [],
+  "q": [],
+  "params": [
+   "id"
+  ],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "POST",
+  "p": "/api/v1/home/products/:id/favorite",
+  "f": "routes/home.ts",
+  "d": "======================== POST /products/:id/favorite 收藏（MySQL 持久化 + 去重） ========================",
+  "a": [],
+  "q": [],
+  "params": [
+   "id"
+  ],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/routes/",
+  "f": "routes/guide.ts",
+  "d": "",
+  "a": [],
+  "q": [
+   "all",
+   "theme"
+  ],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/routes/:id",
+  "f": "routes/guide.ts",
+  "d": "",
+  "a": [],
+  "q": [],
+  "params": [
+   "id"
+  ],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "POST",
+  "p": "/api/v1/routes/",
+  "f": "routes/guide.ts",
+  "d": "",
+  "a": [],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "PUT",
+  "p": "/api/v1/routes/:id",
+  "f": "routes/guide.ts",
+  "d": "",
+  "a": [],
+  "q": [],
+  "params": [
+   "id"
+  ],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "DELETE",
+  "p": "/api/v1/routes/:id",
+  "f": "routes/guide.ts",
+  "d": "",
+  "a": [],
+  "q": [],
+  "params": [
+   "id"
+  ],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "PUT",
+  "p": "/api/v1/routes/:id/steps",
+  "f": "routes/guide.ts",
+  "d": "",
+  "a": [],
+  "q": [],
+  "params": [
+   "id"
+  ],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/poi/",
+  "f": "routes/poi.ts",
+  "d": "",
+  "a": [],
+  "q": [
+   "all",
+   "category"
+  ],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/poi/list",
+  "f": "routes/poi.ts",
+  "d": "",
+  "a": [],
+  "q": [
+   "category",
+   "keyword",
+   "limit"
+  ],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/poi/:id",
+  "f": "routes/poi.ts",
+  "d": "",
+  "a": [],
+  "q": [],
+  "params": [
+   "id"
+  ],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "POST",
+  "p": "/api/v1/poi/",
+  "f": "routes/poi.ts",
+  "d": "",
+  "a": [],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "PUT",
+  "p": "/api/v1/poi/:id",
+  "f": "routes/poi.ts",
+  "d": "",
+  "a": [],
+  "q": [],
+  "params": [
+   "id"
+  ],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "DELETE",
+  "p": "/api/v1/poi/:id",
+  "f": "routes/poi.ts",
+  "d": "",
+  "a": [],
+  "q": [],
+  "params": [
+   "id"
+  ],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "POST",
+  "p": "/api/v1/logs/operation",
+  "f": "routes/logs.ts",
+  "d": "POST /operation：前端点击埋点 → operation_log",
+  "a": [],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "POST",
+  "p": "/api/v1/logs/error",
+  "f": "routes/logs.ts",
+  "d": "POST /error：前端 JS 错误上报 → error_log",
+  "a": [],
+  "q": [
+   "end",
+   "page",
+   "pageSize",
+   "start"
+  ],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/logs/operation",
+  "f": "routes/logs.ts",
+  "d": " GET /api/v1/logs/operation 分页查操作日志 query: traceId, userId, apiPath, method, start, end, page, pageSize ",
+  "a": [
+   "需登录 JWT",
+   "需管理员"
+  ],
+  "q": [
+   "apiPath",
+   "method",
+   "traceId",
+   "userId"
+  ],
+  "params": [],
+  "hdr": [],
+  "data": [],
+  "guard_note": "模块级守卫（POST 埋点接口除外）"
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/logs/error",
+  "f": "routes/logs.ts",
+  "d": " GET /api/v1/logs/error 分页查错误日志 query: traceId, errorType, start, end, page, pageSize ",
+  "a": [
+   "需登录 JWT",
+   "需管理员"
+  ],
+  "q": [
+   "errorType",
+   "traceId"
+  ],
+  "params": [],
+  "hdr": [],
+  "data": [],
+  "guard_note": "模块级守卫（POST 埋点接口除外）"
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/logs/login",
+  "f": "routes/logs.ts",
+  "d": " GET /api/v1/logs/login 分页查登录日志 query: username, loginResult, start, end, page, pageSize ",
+  "a": [
+   "需登录 JWT",
+   "需管理员"
+  ],
+  "q": [
+   "loginResult",
+   "username"
+  ],
+  "params": [],
+  "hdr": [],
+  "data": [],
+  "guard_note": "模块级守卫（POST 埋点接口除外）"
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/logs/trace/:traceId",
+  "f": "routes/logs.ts",
+  "d": " GET /api/v1/logs/trace/:traceId 按 traceId 串联三类日志（操作 + 错误 + 登录），按时间排序返回完整链路 ",
+  "a": [
+   "需登录 JWT",
+   "需管理员"
+  ],
+  "q": [],
+  "params": [
+   "traceId"
+  ],
+  "hdr": [],
+  "data": [],
+  "guard_note": "模块级守卫（POST 埋点接口除外）"
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/cs/users",
+  "f": "routes/cs.ts",
+  "d": " GET /api/v1/cs/users 客服工作台：获取当前在线用户列表（含未读数） ",
+  "a": [],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/cs/history/:userId",
+  "f": "routes/cs.ts",
+  "d": " GET /api/v1/cs/history/:userId 客服工作台：拉取某用户的完整会话历史 ",
+  "a": [],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "POST",
+  "p": "/api/v1/orders/",
+  "f": "routes/order.ts",
+  "d": "创建订单 */",
+  "a": [],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/orders/",
+  "f": "routes/order.ts",
+  "d": "我的订单列表 */",
+  "a": [],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "GET",
+  "p": "/api/v1/orders/:orderNo",
+  "f": "routes/order.ts",
+  "d": "订单详情（收银台/结果页查询，以服务端状态为准） */",
+  "a": [],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "POST",
+  "p": "/api/v1/orders/:orderNo/pay",
+  "f": "routes/order.ts",
+  "d": "发起支付：创建渠道支付单，返回收银台地址 */",
+  "a": [],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "POST",
+  "p": "/api/v1/orders/:orderNo/close",
+  "f": "routes/order.ts",
+  "d": "取消待支付订单 */",
+  "a": [],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ },
+ {
+  "m": "POST",
+  "p": "/api/v1/payments/mock/notify",
+  "f": "routes/payment.ts",
+  "d": "",
+  "a": [],
+  "q": [],
+  "params": [],
+  "hdr": [],
+  "data": []
+ }
+]

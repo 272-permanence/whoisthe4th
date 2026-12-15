@@ -36,7 +36,8 @@ function currentUserId(): string {
     const raw = localStorage.getItem('user');
     if (!raw) return '';
     const u = JSON.parse(raw) as { id?: number | string; username?: string };
-    return u?.id != null ? String(u.id) : (u?.username ?? '');
+    const id = u?.id;
+    return id !== null && id !== undefined ? String(id) : (u?.username ?? '');
   } catch {
     return '';
   }

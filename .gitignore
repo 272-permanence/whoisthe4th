@@ -1,5 +1,6 @@
 node_modules/
 dist/
+coverage/
 .npm-cache/
 .env
 .env.local
@@ -25,3 +26,12 @@ deploy/tomcat-cluster/tomcat2/
 .trae-html-share-packages/
 # Docker MySQL 数据目录（docker-compose.mysql.yml）
 mysql-data/
+# 本地数据库备份与自检输出（含账号数据，禁止提交）
+scenic_ai_backup_*.sql
+*.sql.bak
+verify-db-output.txt
+
+# 本地工作数据（AI 记忆，非项目交付物）
+.workbuddy/
+# 本机数据库备份与主从运维脚本（含真实数据与凭据，禁止提交）
+backups/

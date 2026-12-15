@@ -282,18 +282,21 @@ async function normalizeAdminUserTypes(): Promise<void> {
 }
 
 /**
- * 全新库兜底：admin_user 整表为空时补一个演示管理员（admin / admin123）
- * 已有账号时不做任何覆盖，商品数据一律来自 sql/06_product_mysql_seed.sql，不在代码里灌种子。
+ * 兜底：确保 admin / admin123 始终存在
+ * 不管队友有没有先跑 05_seed_admin.sql（只插 wy），admin 账号都必须有。
+ * 已存在则跳过（不覆盖队友改过的密码），不存在就创建。
  */
 async function bootstrapDefaultAdmin(): Promise<void> {
-  const rows = await executeReadMaster<RowDataPacket[]>('SELECT COUNT(*) AS c FROM admin_user');
-  if (Number(rows[0]?.c ?? 0) > 0) return;
+  const exists = await executeReadMaster<RowDataPacket[]>(
+    "SELECT 1 FROM admin_user WHERE username = 'admin' LIMIT 1"
+  );
+  if (exists.length > 0) return;
   const hash = bcrypt.hashSync('admin123', 10);
   await executeWrite(
     `INSERT INTO admin_user (username, password_hash, role, nickname, status) VALUES (?, ?, 'admin', ?, 'active')`,
     ['admin', hash, '超级管理员']
   );
-  logger.INFO('admin_user 为空，已创建默认管理员 admin / admin123');
+  logger.INFO('admin 账号不存在，已自动创建 admin / admin123');
 }
 
 /**

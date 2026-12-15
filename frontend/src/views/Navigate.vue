@@ -621,6 +621,17 @@ function endNavigation(): void {
 }
 
 /**
+ * 返回上一页，直接打开或刷新时回首页兜底
+ */
+function goBack(): void {
+  if (window.history.length > 1) {
+    router.back();
+  } else {
+    void router.push('/home');
+  }
+}
+
+/**
  * 切换语音开关
  */
 function toggleVoice(): void {
@@ -780,9 +791,16 @@ onBeforeUnmount(() => {
 <template>
   <div class="nav-page">
     <header class="page-header">
-      <div>
-        <h1>AI 导航</h1>
-        <p>实时显示当前位置，点击地图上的景点标记可直接导航</p>
+      <div class="header-main">
+        <button class="back-btn" type="button" aria-label="返回" @click="goBack">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M15 18l-6-6 6-6" />
+          </svg>
+        </button>
+        <div>
+          <h1>AI 导航</h1>
+          <p>实时显示当前位置，点击地图上的景点标记可直接导航</p>
+        </div>
       </div>
       <button class="ghost-btn" @click="router.push('/pois')">景点列表</button>
     </header>
@@ -899,6 +917,32 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: 16px;
   margin-bottom: 20px;
+}
+
+.header-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.back-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  margin-top: 2px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.back-btn:hover {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
 }
 
 .page-header h1 {
