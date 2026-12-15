@@ -132,7 +132,8 @@ function goBack() {
       from: 'back-btn',
     });
   }
-  router.back();
+  if (window.history.length > 1) router.back();
+  else router.replace('/products');
 }
 
 onMounted(() => {

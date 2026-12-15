@@ -10,27 +10,32 @@
 import nodemailer, { type Transporter } from 'nodemailer';
 import { config } from '../config.js';
 
-let transporter: Transporter | null = null;
+/** 发件通道缓存：key 为发件邮箱，主账号与备用账号各自复用连接池 */
+const transporters = new Map<string, Transporter>();
 
 /**
  * 懒加载 SMTP 连接池：只有真正发信时才校验配置，mock 模式不受影响
+ * @param user 发件邮箱（同时作为 SMTP 登录账号）
+ * @param pass 邮箱授权码
  */
-function getTransporter(): Transporter {
-  if (transporter) return transporter;
+function getTransporter(user: string, pass: string): Transporter {
+  const cached = transporters.get(user);
+  if (cached) return cached;
 
-  const { smtpHost, smtpPort, smtpSecure, smtpUser, smtpPass } = config.unified.email;
-  if (!smtpHost || !smtpUser || !smtpPass) {
+  const { smtpHost, smtpPort, smtpSecure } = config.unified.email;
+  if (!smtpHost || !user || !pass) {
     throw new Error(
       'SMTP 未配置完整：请在后端 .env 填写 SMTP_HOST / SMTP_USER / SMTP_PASS（QQ 邮箱需填授权码）'
     );
   }
 
-  transporter = nodemailer.createTransport({
+  const transporter = nodemailer.createTransport({
     host: smtpHost,
     port: smtpPort,
     secure: smtpSecure,
-    auth: { user: smtpUser, pass: smtpPass }
+    auth: { user, pass }
   });
+  transporters.set(user, transporter);
   return transporter;
 }
 
@@ -41,10 +46,11 @@ function getTransporter(): Transporter {
  * @param ttlMinutes 有效期（分钟）
  */
 export async function sendLoginCodeMail(to: string, code: string, ttlMinutes: number): Promise<void> {
-  const from = config.unified.email.from;
+  const { smtpUser, smtpPass, smtpAltUser, smtpAltPass, from } = config.unified.email;
 
-  await getTransporter().sendMail({
-    from: `"西湖文化 AI 导览" <${from}>`,
+  /** 邮件正文：主/备账号共用，仅发件人不同 */
+  const buildMail = (sender: string) => ({
+    from: `"西湖文化 AI 导览" <${sender}>`,
     to,
     subject: `【西湖文化 AI 导览】登录验证码 ${code}`,
     text: `您的登录验证码是 ${code}，${ttlMinutes} 分钟内有效。如非本人操作请忽略本邮件。`,
@@ -57,4 +63,12 @@ export async function sendLoginCodeMail(to: string, code: string, ttlMinutes: nu
       </div>
     `
   });
+
+  try {
+    await getTransporter(smtpUser, smtpPass).sendMail(buildMail(from || smtpUser));
+  } catch (err) {
+    // 主账号失败（触发每日限额 / 风控 / 授权码失效）时切备用账号，避免演示当场发不出信
+    if (!smtpAltUser || !smtpAltPass) throw err;
+    await getTransporter(smtpAltUser, smtpAltPass).sendMail(buildMail(smtpAltUser));
+  }
 }

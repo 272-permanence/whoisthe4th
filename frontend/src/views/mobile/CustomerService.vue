@@ -85,7 +85,8 @@ watch(
 );
 
 function goBack(): void {
-  router.back();
+  if (window.history.length > 1) router.back();
+  else router.replace('/profile');
 }
 
 onMounted(() => {
