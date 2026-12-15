@@ -24,7 +24,9 @@ let aliyunSmsClient: Awaited<ReturnType<typeof createAliyunSmsClient>> | null = 
  */
 async function createAliyunSmsClient() {
   const DypnClientModule: any = await import('@alicloud/dypnsapi20170525');
-  const Client = DypnClientModule.default.default;
+  // ESM 动态 import 拿到的 module 对象，default 字段就是 Client 构造函数
+  // 成员A 之前的 m.default.default 在当前版本 SDK 里是 undefined，导致 Client is not a constructor
+  const Client = DypnClientModule.default;
   const OpenApiUtils: any = await import('@alicloud/openapi-core/dist/utils.js');
   const Config = OpenApiUtils.Config;
   const sms = config.unified.phone;

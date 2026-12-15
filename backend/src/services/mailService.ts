@@ -8,6 +8,7 @@
  *              - 企业邮箱 / 学校邮箱：按运维给的 host / port / 是否 SSL 填写
  */
 import nodemailer, { type Transporter } from 'nodemailer';
+import dns from 'node:dns';
 import { config } from '../config.js';
 
 /** 发件通道缓存：key 为发件邮箱，主账号与备用账号各自复用连接池 */
@@ -18,7 +19,7 @@ const transporters = new Map<string, Transporter>();
  * @param user 发件邮箱（同时作为 SMTP 登录账号）
  * @param pass 邮箱授权码
  */
-function getTransporter(user: string, pass: string): Transporter {
+async function getTransporter(user: string, pass: string): Promise<Transporter> {
   const cached = transporters.get(user);
   if (cached) return cached;
 
@@ -29,11 +30,23 @@ function getTransporter(user: string, pass: string): Transporter {
     );
   }
 
+  /**
+   * 关键：手动用系统 DNS（dns.lookup）把 smtpHost 解析成 IP。
+   * 原因：新版 nodemailer 内部用 c-ares（dns.resolve4/resolve6），
+   *       Windows 梯子/TUN 模式会把 c-ares 的 DNS 劫持到 127.0.0.1，
+   *       导致 resolve4/resolve6 永远超时；而系统 getaddrinfo（dns.lookup）
+   *       仍走真实 DNS，正常返回 IP。
+   *       用 IP 作为 host 让 nodemailer 直接 skip 内部 DNS 解析，
+   *       同时 servername 保留原域名用于 TLS SNI（证书验证用域名，不是 IP）。
+   */
+  const { address: hostIp } = await dns.promises.lookup(smtpHost);
+
   const transporter = nodemailer.createTransport({
-    host: smtpHost,
+    host: hostIp,
+    servername: smtpHost,
     port: smtpPort,
     secure: smtpSecure,
-    auth: { user, pass }
+    auth: { user, pass },
   });
   transporters.set(user, transporter);
   return transporter;
@@ -65,10 +78,10 @@ export async function sendLoginCodeMail(to: string, code: string, ttlMinutes: nu
   });
 
   try {
-    await getTransporter(smtpUser, smtpPass).sendMail(buildMail(from || smtpUser));
+    await (await getTransporter(smtpUser, smtpPass)).sendMail(buildMail(from || smtpUser));
   } catch (err) {
     // 主账号失败（触发每日限额 / 风控 / 授权码失效）时切备用账号，避免演示当场发不出信
     if (!smtpAltUser || !smtpAltPass) throw err;
-    await getTransporter(smtpAltUser, smtpAltPass).sendMail(buildMail(smtpAltUser));
+    await (await getTransporter(smtpAltUser, smtpAltPass)).sendMail(buildMail(smtpAltUser));
   }
 }

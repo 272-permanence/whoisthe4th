@@ -4,6 +4,49 @@
  * @date 2026-10-15
  * @description 景区导览 AI 数字人后端服务入口（合并 A/B/C/D 全部路由 + 日志系统 + Redis）
  */
+
+// ========== 全局 DNS 补丁（放在最顶部，所有 import 之前） ==========
+// Windows 梯子/TUN 模式会劫持 Node c-ares 的 DNS 服务器（指向 127.0.0.1），
+// 导致 dns.resolve4/resolve6 永远 ETIMEOUT；而系统 getaddrinfo（dns.lookup）
+// 仍走真实 DNS。这里把 c-ares 的 resolve4/resolve6 重写为系统 lookup 实现，
+// 覆盖 nodemailer、阿里云 SDK 等所有使用 c-ares 的模块。
+import nodeDns from 'node:dns';
+const origResolve4 = nodeDns.resolve4.bind(nodeDns);
+const origResolve6 = nodeDns.resolve6.bind(nodeDns);
+(nodeDns as any).resolve4 = (
+  hostname: string,
+  optionsOrCallback?: nodeDns.ResolveOptions | nodeDns.ResolveCallback,
+  callback?: nodeDns.ResolveCallback,
+) => {
+  // 支持 (hostname, callback) 和 (hostname, options, callback) 两种签名
+  const cb: nodeDns.ResolveCallback =
+    typeof optionsOrCallback === 'function' ? optionsOrCallback : callback!;
+  if (typeof optionsOrCallback === 'object') {
+    // 有 options，透传给原始 resolve4（如果 c-ares 不通，nodemailer 自己会 fallback 到 dns.lookup）
+    return origResolve4(hostname, optionsOrCallback, cb);
+  }
+  // 没 options，直接调用系统 dns.lookup
+  nodeDns.lookup(hostname, { all: true }, (err, addresses) => {
+    if (err) return cb(err as NodeJS.ErrnoException, []);
+    cb(null, (addresses as nodeDns.LookupAddress[]).map(a => a.address));
+  });
+};
+(nodeDns as any).resolve6 = (
+  hostname: string,
+  optionsOrCallback?: nodeDns.ResolveOptions | nodeDns.ResolveCallback,
+  callback?: nodeDns.ResolveCallback,
+) => {
+  const cb: nodeDns.ResolveCallback =
+    typeof optionsOrCallback === 'function' ? optionsOrCallback : callback!;
+  if (typeof optionsOrCallback === 'object') {
+    return origResolve6(hostname, optionsOrCallback, cb);
+  }
+  nodeDns.lookup(hostname, { all: true, family: 6 }, (err, addresses) => {
+    if (err) return cb(err as NodeJS.ErrnoException, []);
+    cb(null, (addresses as nodeDns.LookupAddress[]).map(a => a.address));
+  });
+};
+
 import express, { type NextFunction, type Request, type Response } from 'express';
 import cors from 'cors';
 import multer from 'multer';
