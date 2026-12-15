@@ -258,7 +258,7 @@ GET  /logs/operation /logs/error /logs/login /logs/trace → requireAuth + requi
 
 ## 七、数据库设计（D 牵头 + 全组共用）
 
-- 读写分离：主库 3307 写（operation_log / error_log / login_log），从库 3308 读（大屏聚合查询）
+- 读写分离：主库 3306 写（operation_log / error_log / login_log），从库 3308 只读（大屏聚合、日志查询、实时特征回源）；从库 `read_only=1` + `super_read_only=1`，`SHOW REPLICA STATUS` 两个 Yes 才算通
 - 14 张业务表 + 4 张 RBAC 表 = 18 张表的 DDL 由 D 牵头写了初稿（`backend/sql/`）
 - 全组 ER 图由 D 维护（`docs/db-er-diagram.mermaid`）
 

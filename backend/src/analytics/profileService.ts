@@ -103,6 +103,128 @@ function createProductResolver(): (id: number) => Promise<{ name: string; catego
   };
 }
 
+/** 实时特征窗口（分钟），与定时任务口径保持一致 */
+const RT_WINDOW_MINUTES = 5;
+/** 空值缓存的短 TTL：缓存穿透保护，用户确实没有行为时也缓存一个「空」标记 */
+const RT_MISS_TTL_SECONDS = 30;
+/** 空值标记，存进 Redis 表示「该用户当前窗口内没有行为数据」 */
+const RT_EMPTY_MARK = '__empty__';
+/** 单用户回源互斥锁前缀：缓存击穿保护，同一用户只允许一个请求回源 */
+const RT_LOCK_PREFIX = 'scenic:rt:lock:';
+
+/**
+ * 缓存 TTL 加随机抖动（雪崩保护）
+ * 若所有 key 都固定 120 秒过期，同一批写入的 key 会在同一秒集体失效，
+ * 下一次刷新前的读请求全部落到 DB/回源逻辑上，形成尖峰。
+ */
+function rtTtlSeconds(): number {
+  return RT_TTL_SECONDS + Math.floor(Math.random() * 30);
+}
+
+/** 实时特征的中间聚合结构（按用户分桶） */
+interface RealtimeBucket {
+  eventCount: number;
+  clickCount: number;
+  likeCount: number;
+  favoriteCount: number;
+  shareCount: number;
+  dwellCount: number;
+  purchaseCount: number;
+  totalPurchaseAmount: number;
+  dwellTotal: number;
+  categoryMap: Map<string, number>;
+}
+
+/** 新建一个空的行为桶 */
+function createEmptyBucket(): RealtimeBucket {
+  return {
+    eventCount: 0,
+    clickCount: 0,
+    likeCount: 0,
+    favoriteCount: 0,
+    shareCount: 0,
+    dwellCount: 0,
+    purchaseCount: 0,
+    totalPurchaseAmount: 0,
+    dwellTotal: 0,
+    categoryMap: new Map<string, number>()
+  };
+}
+
+/** 把埋点行聚合成「用户 → 行为桶」，全量刷新与单用户回源共用同一套聚合口径 */
+async function aggregateBuckets(rows: TrackEventRow[]): Promise<Map<number, RealtimeBucket>> {
+  const resolveProduct = createProductResolver();
+  const buckets = new Map<number, RealtimeBucket>();
+
+  for (const row of rows) {
+    const userId = Number(row.user_id);
+    if (!Number.isFinite(userId)) continue;
+    const params = parseTrackParams(row.request_params);
+    const action = String(params.action ?? 'click').toLowerCase();
+    const bucket = buckets.get(userId) ?? createEmptyBucket();
+
+    bucket.eventCount += 1;
+    if (action === 'like') bucket.likeCount += 1;
+    else if (action === 'favorite') bucket.favoriteCount += 1;
+    else if (action === 'share') bucket.shareCount += 1;
+    else if (action === 'purchase') {
+      bucket.purchaseCount += 1;
+      const extra = params.extra && typeof params.extra === 'object'
+        ? (params.extra as Record<string, unknown>)
+        : {};
+      const amount = Number(params.amount ?? extra.amount ?? 0);
+      if (Number.isFinite(amount) && amount > 0) bucket.totalPurchaseAmount += amount;
+    } else if (action === 'dwell') {
+      bucket.dwellCount += 1;
+      const extra = params.extra && typeof params.extra === 'object'
+        ? (params.extra as Record<string, unknown>)
+        : {};
+      const duration = Number(params.duration ?? extra.duration ?? 0);
+      if (Number.isFinite(duration) && duration > 0) bucket.dwellTotal += duration;
+    } else {
+      bucket.clickCount += 1;
+    }
+
+    if (String(params.resourceType ?? '') === 'product') {
+      const productId = String(params.resourceId ?? '');
+      const product = /^\d+$/.test(productId) ? await resolveProduct(Number(productId)) : null;
+      const category = String(params.category ?? product?.category ?? '未分类');
+      bucket.categoryMap.set(category, (bucket.categoryMap.get(category) ?? 0) + 1);
+    }
+
+    buckets.set(userId, bucket);
+  }
+
+  return buckets;
+}
+
+/** 把单个用户的行为桶转换成缓存里的实时特征结构 */
+function toRealtimeFeature(userId: number, bucket: RealtimeBucket, window: number, now: string): RealtimeFeature {
+  const topCategory = [...bucket.categoryMap.entries()]
+    .sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  return {
+    available: true,
+    userId,
+    windowMinutes: window,
+    eventCount: bucket.eventCount,
+    clickCount: bucket.clickCount,
+    likeCount: bucket.likeCount,
+    favoriteCount: bucket.favoriteCount,
+    shareCount: bucket.shareCount,
+    dwellCount: bucket.dwellCount,
+    purchaseCount: bucket.purchaseCount,
+    totalPurchaseAmount: Math.round(bucket.totalPurchaseAmount * 100) / 100,
+    avgDwellSeconds: bucket.dwellCount > 0 ? Math.round(bucket.dwellTotal / bucket.dwellCount) : 0,
+    topCategory,
+    updatedAt: now
+  };
+}
+
+/** 等待若干毫秒（回源抢锁失败时的短暂退避） */
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 /**
  * 聚合单个用户最近 N 天的行为画像（不落库）
  */
@@ -426,67 +548,7 @@ export async function refreshRealtimeFeatures(windowMinutes = 5): Promise<number
      LIMIT 10000`
   );
 
-  const resolveProduct = createProductResolver();
-  const buckets = new Map<number, {
-    eventCount: number;
-    clickCount: number;
-    likeCount: number;
-    favoriteCount: number;
-    shareCount: number;
-    dwellCount: number;
-    purchaseCount: number;
-    totalPurchaseAmount: number;
-    dwellTotal: number;
-    categoryMap: Map<string, number>;
-  }>();
-
-  for (const row of rows) {
-    const userId = Number(row.user_id);
-    if (!Number.isFinite(userId)) continue;
-    const params = parseTrackParams(row.request_params);
-    const action = String(params.action ?? 'click').toLowerCase();
-    const bucket = buckets.get(userId) ?? {
-      eventCount: 0,
-      clickCount: 0,
-      likeCount: 0,
-      favoriteCount: 0,
-      shareCount: 0,
-      dwellCount: 0,
-      purchaseCount: 0,
-      totalPurchaseAmount: 0,
-      dwellTotal: 0,
-      categoryMap: new Map<string, number>(),
-    };
-    bucket.eventCount += 1;
-    if (action === 'like') bucket.likeCount += 1;
-    else if (action === 'favorite') bucket.favoriteCount += 1;
-    else if (action === 'share') bucket.shareCount += 1;
-    else if (action === 'purchase') {
-      bucket.purchaseCount += 1;
-      const extra = params.extra && typeof params.extra === 'object'
-        ? (params.extra as Record<string, unknown>)
-        : {};
-      const amount = Number(params.amount ?? extra.amount ?? 0);
-      if (Number.isFinite(amount) && amount > 0) bucket.totalPurchaseAmount += amount;
-    } else if (action === 'dwell') {
-      bucket.dwellCount += 1;
-      const extra = params.extra && typeof params.extra === 'object'
-        ? (params.extra as Record<string, unknown>)
-        : {};
-      const duration = Number(params.duration ?? extra.duration ?? 0);
-      if (Number.isFinite(duration) && duration > 0) bucket.dwellTotal += duration;
-    } else {
-      bucket.clickCount += 1;
-    }
-
-    if (String(params.resourceType ?? '') === 'product') {
-      const productId = String(params.resourceId ?? '');
-      const product = /^\d+$/.test(productId) ? await resolveProduct(Number(productId)) : null;
-      const category = String(params.category ?? product?.category ?? '未分类');
-      bucket.categoryMap.set(category, (bucket.categoryMap.get(category) ?? 0) + 1);
-    }
-    buckets.set(userId, bucket);
-  }
+  const buckets = await aggregateBuckets(rows);
 
   const redis = getRedisClient();
   const now = new Date().toISOString();
@@ -497,41 +559,131 @@ export async function refreshRealtimeFeatures(windowMinutes = 5): Promise<number
 
   const pipeline = redis.pipeline();
   for (const [userId, bucket] of buckets) {
-    const topCategory = [...bucket.categoryMap.entries()]
-      .sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
-    const feature: RealtimeFeature = {
-      available: true,
-      userId,
-      windowMinutes: window,
-      eventCount: bucket.eventCount,
-      clickCount: bucket.clickCount,
-      likeCount: bucket.likeCount,
-      favoriteCount: bucket.favoriteCount,
-      shareCount: bucket.shareCount,
-      dwellCount: bucket.dwellCount,
-      purchaseCount: bucket.purchaseCount,
-      totalPurchaseAmount: Math.round(bucket.totalPurchaseAmount * 100) / 100,
-      avgDwellSeconds: bucket.dwellCount > 0 ? Math.round(bucket.dwellTotal / bucket.dwellCount) : 0,
-      topCategory,
-      updatedAt: now,
-    };
-    pipeline.set(`${RT_KEY_PREFIX}${userId}`, JSON.stringify(feature), 'EX', RT_TTL_SECONDS);
+    pipeline.set(
+      `${RT_KEY_PREFIX}${userId}`,
+      JSON.stringify(toRealtimeFeature(userId, bucket, window, now)),
+      'EX',
+      rtTtlSeconds()
+    );
   }
   await pipeline.exec();
   log.INFO(`实时特征刷新完成：窗口 ${window} 分钟，覆盖 ${buckets.size} 个用户`);
   return buckets.size;
 }
 
-/** 读取某个用户的实时特征缓存 */
-export async function getRealtimeFeature(userId: number): Promise<RealtimeFeature | null> {
+/** 一次缓存读取的三种结果：命中值 / 命中空值标记 / 未命中 */
+type RealtimeCacheState =
+  | { state: 'hit'; feature: RealtimeFeature }
+  | { state: 'empty' }
+  | { state: 'miss' };
+
+/** 读 Redis 缓存，区分「有数据」「空值标记」「没有这个 key」 */
+async function readRealtimeCache(userId: number): Promise<RealtimeCacheState> {
   const redis = getRedisClient();
-  if (!redis) return null;
+  if (!redis) return { state: 'miss' };
   try {
     const raw = await redis.get(`${RT_KEY_PREFIX}${userId}`);
-    if (!raw) return null;
-    return JSON.parse(raw) as RealtimeFeature;
+    if (raw === null) return { state: 'miss' };
+    if (raw === RT_EMPTY_MARK) return { state: 'empty' };
+    return { state: 'hit', feature: JSON.parse(raw) as RealtimeFeature };
   } catch {
-    return null;
+    return { state: 'miss' };
+  }
+}
+
+/** 读取某个用户的实时特征缓存（只读，不回源） */
+export async function getRealtimeFeature(userId: number): Promise<RealtimeFeature | null> {
+  const cached = await readRealtimeCache(userId);
+  return cached.state === 'hit' ? cached.feature : null;
+}
+
+/** 同进程内同一用户的回源任务，避免并发请求同时打到 DB */
+const rtLoading = new Map<number, Promise<RealtimeFeature | null>>();
+
+/**
+ * 回源单个用户的实时特征并写回缓存
+ * 与全量刷新共用 aggregateBuckets，保证两处口径一致
+ */
+async function buildRealtimeFeature(userId: number, windowMinutes: number): Promise<RealtimeFeature | null> {
+  const window = Math.min(60, Math.max(1, Math.floor(windowMinutes)));
+  const rows = await executeRead<TrackEventRow[]>(
+    `SELECT trace_id, user_id, api_path, request_params, created_at
+     FROM operation_log
+     WHERE http_method = 'CLICK'
+       AND user_id = ?
+       AND created_at >= DATE_SUB(NOW(), INTERVAL ${window} MINUTE)
+     ORDER BY created_at DESC
+     LIMIT 2000`,
+    [userId]
+  );
+  if (rows.length === 0) return null;
+
+  const buckets = await aggregateBuckets(rows);
+  const bucket = buckets.get(userId);
+  if (!bucket) return null;
+  return toRealtimeFeature(userId, bucket, window, new Date().toISOString());
+}
+
+/**
+ * 读实时特征，缓存未命中时回源一次
+ * 三道保护：
+ *   1. 空值缓存（穿透）：用户确实没有行为时写 30 秒空标记，重复请求不再查库
+ *   2. 互斥回源（击穿）：进程内 Map 单飞 + Redis SET NX 跨节点锁，同一用户只回源一次
+ *   3. TTL 抖动（雪崩）：写回的过期时间带随机偏移，不会整批同时失效
+ */
+export async function getRealtimeFeatureOrLoad(
+  userId: number,
+  windowMinutes = RT_WINDOW_MINUTES
+): Promise<RealtimeFeature | null> {
+  const cached = await readRealtimeCache(userId);
+  if (cached.state === 'hit') return cached.feature;
+  if (cached.state === 'empty') return null; // 空值缓存命中，直接返回
+
+  const redis = getRedisClient();
+  if (!redis) return null;
+
+  const loading = rtLoading.get(userId);
+  if (loading) return loading; // 进程内单飞
+
+  const task = (async (): Promise<RealtimeFeature | null> => {
+    const key = `${RT_KEY_PREFIX}${userId}`;
+    const lockKey = `${RT_LOCK_PREFIX}${userId}`;
+    const token = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+    let acquired = false;
+    try {
+      acquired = (await redis.set(lockKey, token, 'PX', 5000, 'NX')) === 'OK';
+    } catch {
+      acquired = false;
+    }
+
+    if (!acquired) {
+      // 其他节点正在回源：短暂退避后读缓存，不再重复查库
+      await sleep(80);
+      const retried = await readRealtimeCache(userId);
+      return retried.state === 'hit' ? retried.feature : null;
+    }
+
+    try {
+      const feature = await buildRealtimeFeature(userId, windowMinutes);
+      if (feature) {
+        await redis.set(key, JSON.stringify(feature), 'EX', rtTtlSeconds());
+      } else {
+        await redis.set(key, RT_EMPTY_MARK, 'EX', RT_MISS_TTL_SECONDS);
+      }
+      return feature;
+    } finally {
+      // 只释放自己加的锁，避免误删其他节点刚抢到的锁
+      const holder = await redis.get(lockKey).catch(() => null);
+      if (holder === token) await redis.del(lockKey).catch(() => undefined);
+    }
+  })();
+
+  rtLoading.set(userId, task);
+  try {
+    return await task;
+  } finally {
+    rtLoading.delete(userId);
   }
 }
 

@@ -18,7 +18,7 @@ import { config } from '../config.js';
 import { getRedisClient, getSubscriberClient } from '../common/redis.js';
 import {
   buildUserProfile,
-  getRealtimeFeature,
+  getRealtimeFeatureOrLoad,
   listTrackedUserIds,
 } from './profileService.js';
 import { findUserById } from '../services/authDb.js';
@@ -582,8 +582,8 @@ router.get('/users/profile', async (req: Request, res: Response) => {
     const days = Math.min(30, Math.max(1, Number(req.query.days) || 7));
 
     const profile = await buildUserProfile(userId, days);
-    // 最近 5 分钟实时特征由定时任务写入 Redis，这里只读缓存
-    const realtime = await getRealtimeFeature(userId);
+    // 最近 5 分钟实时特征优先读 Redis；未命中时回源一次（空值缓存 + 互斥 + TTL 抖动）
+    const realtime = await getRealtimeFeatureOrLoad(userId);
     const u = await findUserById(userId);
 
     res.json({

@@ -36,11 +36,11 @@ function wrap(fn: (req: Request, res: Response, next: NextFunction) => Promise<u
   };
 }
 
-/** 图形验证码在密码校验之前，防止被暴力撞库 */
-function assertCaptcha(captchaId?: string, captchaCode?: string): void {
+/** 图形验证码在密码校验之前，防止被暴力撞库（验证码存 Redis，校验是异步的） */
+async function assertCaptcha(captchaId?: string, captchaCode?: string): Promise<void> {
   if (process.env.CAPTCHA_SKIP === 'true') return; // 本地开发跳过验证码
   if (!captchaId || !captchaCode) throw new HttpError(400, ErrorCodeEnum.CAPTCHA_INVALID, '验证码必填');
-  if (!verifyCaptcha(String(captchaId), String(captchaCode))) throw new HttpError(401, ErrorCodeEnum.CAPTCHA_INVALID, '验证码错误或已过期');
+  if (!(await verifyCaptcha(String(captchaId), String(captchaCode)))) throw new HttpError(401, ErrorCodeEnum.CAPTCHA_INVALID, '验证码错误或已过期');
 }
 
 /** 获取客户端真实 IP（支持 x-forwarded-for） */
@@ -73,7 +73,7 @@ router.post('/login', passwordLoginLimiter, loginFailIpLimiter, wrap(async (req:
   }
 
   // 图形验证码 FIRST —— 在密码 bcrypt 之前校验，防止撞库
-  assertCaptcha(captchaId, captchaCode);
+  await assertCaptcha(captchaId, captchaCode);
 
   const result = await login(String(username), String(password));
   if ('error' in result) {
@@ -152,7 +152,7 @@ router.post('/register', registerLimiter, wrap(async (req: Request, res: Respons
   if (String(password).length < 6) {
     throw new HttpError(400, ErrorCodeEnum.INVALID_PARAM, '密码至少 6 位');
   }
-  assertCaptcha(captchaId, captchaCode);
+  await assertCaptcha(captchaId, captchaCode);
   // 开放注册强制 user 角色，管理员账号只能由已有管理员添加
   const result = await register(String(username), String(password), nickname ? String(nickname) : undefined);
   if ('error' in result) {
