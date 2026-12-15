@@ -106,7 +106,8 @@ export const config = {
     /** whisper-cli 提供方：参数模板，{audio} 会被替换为临时 WAV 文件路径 */
     cliArgs: readText(
       'ASR_CLI_ARGS',
-      `${path.join(BACKEND_ROOT, 'scripts', 'whisper_transcribe.py')} --audio {audio} --model small`
+      // 脚本路径可能包含空格，必须用双引号包裹，否则会被拆成多个参数
+      `"${path.join(BACKEND_ROOT, 'scripts', 'whisper_transcribe.py')}" --audio {audio} --model small`
     )
   },
 

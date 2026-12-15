@@ -19,8 +19,13 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import wave
+
+# Windows 的 anaconda 环境里 numpy 与 ctranslate2 各带一份 OpenMP 运行时，
+# 导入模型时会因重复初始化直接崩溃（OMP: Error #15），此处提前放行
+os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
 
 import numpy as np
 
@@ -30,6 +35,11 @@ TARGET_SAMPLE_RATE = 16_000
 PCM_SAMPLE_WIDTH = 2
 # 16bit PCM 的满量程值
 PCM_SCALE = 32_768.0
+# 识别提示词：引导模型输出简体中文，并带上项目常见景点名，减少同音错字（如「断桥残血」）
+SIMPLIFIED_CHINESE_PROMPT = (
+    "以下是普通话的句子。西湖景区常见景点：断桥残雪、雷峰塔、苏堤春晓、白堤、灵隐寺、"
+    "三潭印月、花港观鱼、柳浪闻莺、曲院风荷、平湖秋月、南屏晚钟、双峰插云。"
+)
 
 
 def parse_args() -> argparse.Namespace:
@@ -74,7 +84,13 @@ def transcribe(args: argparse.Namespace) -> str:
     model = WhisperModel(args.model, device=device, compute_type=compute_type)
     samples = load_wav_samples(args.audio)
     audio_input = args.audio if samples is None else samples
-    segments, _info = model.transcribe(audio_input, language=args.language, vad_filter=True)
+    segments, _info = model.transcribe(
+        audio_input,
+        language=args.language,
+        vad_filter=True,
+        # 给一段简体中文提示，避免模型输出同音繁体字（如「雷鋒塔」）影响景点匹配
+        initial_prompt=SIMPLIFIED_CHINESE_PROMPT,
+    )
     return "".join(segment.text for segment in segments).strip()
 
 

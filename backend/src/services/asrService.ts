@@ -153,10 +153,28 @@ function parseCliStdout(stdout: string): string {
  * @returns 参数数组，{audio} 占位符已被实际路径替换
  */
 function buildCliArgs(audioPath: string): string[] {
-  return config.asr.cliArgs
-    .split(' ')
-    .filter((token) => token !== '')
-    .map((token) => (token === '{audio}' ? audioPath : token));
+  // 按空格拆分，但双引号内的空格保留在同一个参数里（工程路径常含空格）
+  const tokens: string[] = [];
+  let current = '';
+  let quoted = false;
+  for (const char of config.asr.cliArgs) {
+    if (char === '"') {
+      quoted = !quoted;
+      continue;
+    }
+    if (char === ' ' && !quoted) {
+      if (current !== '') {
+        tokens.push(current);
+        current = '';
+      }
+      continue;
+    }
+    current += char;
+  }
+  if (current !== '') {
+    tokens.push(current);
+  }
+  return tokens.map((token) => (token === '{audio}' ? audioPath : token));
 }
 
 /**
