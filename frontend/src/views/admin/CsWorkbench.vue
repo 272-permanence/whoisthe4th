@@ -183,7 +183,22 @@ function goBack(): void {
   router.push('/admin');
 }
 
+/** 手机窄屏判断：<768px 时切换为「列表 ↔ 对话」两态布局 */
+const isMobile = ref(typeof window !== 'undefined' && window.innerWidth < 768);
+function onResize(): void {
+  isMobile.value = window.innerWidth < 768;
+}
+
+/** 移动端从对话区返回会话列表 */
+function backToList(): void {
+  if (selectedUser.value) {
+    agentLeave(selectedUser.value.id);
+  }
+  selectedUser.value = null;
+}
+
 onMounted(async () => {
+  window.addEventListener('resize', onResize);
   try {
     await connect('agent', { nickname: agentNickname.value, userId: agentUserId.value });
   } catch (err) {
@@ -199,6 +214,7 @@ watch(onlineUsers, () => {
 });
 
 onBeforeUnmount(() => {
+  window.removeEventListener('resize', onResize);
   if (selectedUser.value) agentLeave(selectedUser.value.id);
   disconnect();
 });
@@ -219,8 +235,8 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <!-- 主体：左侧用户列表 + 右侧对话区 -->
-    <div class="cs-wb__body">
+    <!-- 主体：左侧用户列表 + 右侧对话区（移动端两态切换） -->
+    <div class="cs-wb__body" :class="{ 'cs-wb__body--chat': isMobile && !!selectedUser }">
       <!-- ========= 左侧：会话列表（在线 + 历史离线） ========= -->
       <aside class="cs-wb__sidebar">
         <div class="cs-wb__sidebar-title">
@@ -273,6 +289,12 @@ onBeforeUnmount(() => {
         <template v-else>
           <!-- 对话标题 -->
           <div class="cs-wb__chat-title">
+            <button
+              v-if="isMobile"
+              class="cs-wb__chat-back"
+              type="button"
+              @click="backToList"
+            >← 返回</button>
             <span class="cs-wb__chat-name">{{ selectedUser.nickname }}</span>
             <span class="cs-wb__chat-sub">ID: {{ selectedUser.id }}</span>
             <span v-if="!selectedUser.online" class="cs-wb__chat-sub">· 该用户已离线，仅可回看历史</span>
@@ -638,4 +660,34 @@ onBeforeUnmount(() => {
 }
 .cs-wb__send-btn:hover:not(:disabled) { background: #1d4ed8; }
 .cs-wb__send-btn:disabled { background: #9ca3af; cursor: not-allowed; }
+
+/* ===== 移动端对话区返回按钮 ===== */
+.cs-wb__chat-back {
+  flex-shrink: 0;
+  padding: 4px 10px;
+  border: 1px solid #e5e7eb;
+  background: #f9fafb;
+  border-radius: 6px;
+  font-size: 13px;
+  color: #374151;
+  cursor: pointer;
+}
+.cs-wb__chat-back:active { background: #e5e7eb; }
+
+/* ===== 移动端适配：<768px 时「列表 ↔ 对话」两态切换 ===== */
+@media (max-width: 767px) {
+  .cs-wb__header { gap: 10px; padding: 10px 12px; }
+  .cs-wb__back { padding: 5px 10px; font-size: 12px; }
+  .cs-wb__agent { font-size: 12px; }
+
+  /* 默认显示会话列表占满整屏 */
+  .cs-wb__sidebar { width: 100%; border-right: none; }
+  .cs-wb__main { display: none; }
+
+  /* 点进对话后：隐藏列表，对话区占满整屏 */
+  .cs-wb__body--chat .cs-wb__sidebar { display: none; }
+  .cs-wb__body--chat .cs-wb__main { display: flex; }
+
+  .cs-wb__chat-title { padding: 10px 12px; gap: 8px; }
+}
 </style>
