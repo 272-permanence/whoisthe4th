@@ -21,7 +21,7 @@ import { ErrorCodeEnum } from '../constants/errorCodes.js';
 import { maskSingle } from '../utils/mask.js';
 import { saveLoginLog } from '../services/logService.js';
 import { getLoggerInstance } from '../common/logger.js';
-import { generateCaptcha, verifyCaptcha } from '../services/captchaService.js';
+import { generateCaptcha } from '../services/captchaService.js';
 import { config } from '../config.js';
 import {
   sendEmailCode, verifyEmailCode, loginByEmail,
@@ -69,11 +69,11 @@ function logLogin(req: Request, username: string | null, result: 'success' | str
 
 // ==================== 公共：captcha + providers ====================
 
-/** GET /api/v1/auth/captcha —— 获取图形验证码 */
-router.get('/captcha', captchaLimiter, (_req, res) => {
-  const data = generateCaptcha();
+/** GET /api/v1/auth/captcha —— 获取图形验证码（存 Redis，多节点共享） */
+router.get('/captcha', captchaLimiter, wrap(async (_req, res) => {
+  const data = await generateCaptcha();
   ok(res, data);
-});
+}));
 
 /**
  * GET /api/v1/auth/providers —— 返回各通道当前模式（mock / smtp / sms / real）

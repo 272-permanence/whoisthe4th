@@ -18,6 +18,7 @@ import { executeRead } from '../analytics/db.js';
 import { ErrorCodeEnum } from '../common/errorCodes.js';
 import { createLogger } from '../common/logger.js';
 import { saveErrorLog, saveOperationLog } from '../services/logService.js';
+import { getQueueStats } from '../services/logQueue.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 
 const log = createLogger('logs');
@@ -115,6 +116,20 @@ router.post('/error', async (req: Request, res: Response) => {
 
 // 以下查询接口都需要管理员权限
 router.use(requireAuth, requireRole('admin'));
+
+/**
+ * GET /api/v1/logs/queue
+ * 日志消息队列运行状态：Stream 长度、pending（未确认）条数、死信条数
+ * 用于观察「消费是否跟上生产」以及是否出现堆积/死信
+ */
+router.get('/queue', async (_req: Request, res: Response) => {
+  try {
+    res.json({ code: 0, message: 'ok', data: await getQueueStats() });
+  } catch (error) {
+    log.ERROR(`查询日志队列状态失败: ${String(error)}`);
+    res.status(500).json({ code: 50000, message: '查询日志队列状态失败' });
+  }
+});
 
 // ============================ 工具函数 ============================
 

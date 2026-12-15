@@ -201,6 +201,9 @@ export const config = {
       smtpUser: readText('SMTP_USER', ''),
       /** QQ / 163 等邮箱填「授权码」，不是登录密码 */
       smtpPass: readText('SMTP_PASS', ''),
+      /** 备用发件账号：主账号发信失败（如触发每日限额）时自动切换 */
+      smtpAltUser: readText('SMTP_ALT_USER', ''),
+      smtpAltPass: readText('SMTP_ALT_PASS', ''),
       from: readText('SMTP_FROM', 'noreply@scenic-ai.local'),
       /** 验证码有效期 / 重发冷却（秒） */
       codeTtlSec: readInt('EMAIL_CODE_TTL', 300),

@@ -35,3 +35,5 @@ verify-db-output.txt
 .workbuddy/
 # 本机数据库备份与主从运维脚本（含真实数据与凭据，禁止提交）
 backups/
+# 本机一键启动脚本（含本机绝对路径，仅本地使用）
+start-local.ps1

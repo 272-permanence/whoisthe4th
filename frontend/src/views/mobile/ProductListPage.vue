@@ -20,6 +20,12 @@ import { trackClick, trackLike, trackFavorite, trackShare, trackDwell } from '..
 
 const router = useRouter();
 const userStore = useUserStore();
+
+/** 有历史才后退，否则回首页（与景点文案列表页保持一致） */
+function goBack(): void {
+  if (window.history.length > 1) router.back();
+  else router.replace('/home');
+}
 const list = ref<HomeProduct[]>([]);
 const loading = ref(true);
 const categories = ref<string[]>(['全部']);
@@ -247,6 +253,9 @@ onBeforeUnmount(() => {
 <template>
   <div class="product-list-page">
     <header class="page-head">
+      <button class="back-btn" type="button" aria-label="返回" @click="goBack">
+        <van-icon name="arrow-left" />
+      </button>
       <div>
         <p class="page-kicker">WEST LAKE SHOP</p>
         <h1>特色商品</h1>
@@ -392,7 +401,28 @@ onBeforeUnmount(() => {
 }
 
 .page-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
   margin-bottom: 14px;
+}
+.back-btn {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  margin-top: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--color-border, #e8e6e1);
+  border-radius: 50%;
+  background: #fff;
+  color: var(--color-text);
+  font-size: 16px;
+  cursor: pointer;
+}
+.back-btn:active {
+  background: #f3f1ec;
 }
 .page-kicker {
   margin: 0 0 6px;

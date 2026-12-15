@@ -108,10 +108,44 @@ export async function executeWrite<T = ResultSetHeader>(sql: string, params: Sql
   return result as T;
 }
 
-/** 执行读语句（走从库） */
+/** 连接级异常（从库没起来 / 网络断），这类错误才降级到主库，SQL 语法错误不降级 */
+const CONNECTION_ERROR_CODES = new Set([
+  'ECONNREFUSED',
+  'ETIMEDOUT',
+  'ECONNRESET',
+  'EPIPE',
+  'PROTOCOL_CONNECTION_LOST',
+  'PROTOCOL_SEQUENCE_TIMEOUT',
+  'ER_CON_COUNT_ERROR'
+]);
+
+/** 从库是否为独立实例（主从端口/主机不同）；同实例时无需降级，否则等于自己重试自己 */
+function slaveIsSeparate(): boolean {
+  const { master, slave } = config.db;
+  return master.host !== slave.host || master.port !== slave.port;
+}
+
+let slaveFallbackWarned = false;
+
+/**
+ * 执行读语句（走从库）
+ * 从库是独立实例且连接不上时，降级走主库，保证大屏/日志查询不因从库宕机而整体不可用
+ */
 export async function executeRead<T = RowDataPacket[]>(sql: string, params: SqlParam[] = []): Promise<T> {
-  const [rows] = await getSlavePool().execute(sql, params);
-  return rows as T;
+  try {
+    const [rows] = await getSlavePool().execute(sql, params);
+    return rows as T;
+  } catch (error) {
+    const code = (error as { code?: string }).code ?? '';
+    if (!slaveIsSeparate() || !CONNECTION_ERROR_CODES.has(code)) throw error;
+
+    if (!slaveFallbackWarned) {
+      slaveFallbackWarned = true;
+      log.WARN(`从库不可用（${code}），executeRead 降级为主库读，后续同类异常不再重复告警`);
+    }
+    const [rows] = await getMasterPool().execute(sql, params);
+    return rows as T;
+  }
 }
 
 /** 执行"写后回读"（UPDATE/INSERT 后立刻 SELECT 回刚写的数据）→ 强制主库 */

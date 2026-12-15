@@ -24,9 +24,38 @@ const READ_COUNT = 50;
 const READ_BLOCK_MS = 2000;
 /** 消费异常后的重试间隔 */
 const RETRY_DELAY_MS = 1000;
+/** Stream 近似裁剪上限：只保留最近 10 万条，防止 Redis 内存无限增长（堆积治理） */
+const STREAM_MAXLEN = 100_000;
+/** 消费幂等标记的保留时间（秒），需大于消息可能被重投递的时间窗口 */
+const DEDUP_TTL_SECONDS = 6 * 3600;
+/** pending 巡检间隔：每分钟认领一次超时未确认的消息 */
+const RECLAIM_INTERVAL_MS = 60_000;
+/** 判定「超时未确认」的空闲阈值：60 秒没 ACK 才认领，避免抢走正在处理的消息 */
+const RECLAIM_MIN_IDLE_MS = 60_000;
+/** 单条消息最大重投递次数，超过后转死信 Stream */
+const MAX_RETRY = 3;
+/** 死信 Stream 后缀（完整键名 = 日志 Stream + ':dead'） */
+const DEAD_STREAM_SUFFIX = ':dead';
 
 let consumerClient: Redis | null = null;
 let running = false;
+/** pending 巡检定时器 */
+let reclaimTimer: ReturnType<typeof setInterval> | null = null;
+
+/** 消费幂等键：同一条消息成功落库后写入，重投递时直接跳过 */
+function dedupKey(id: string): string {
+  return `${config.redis.logStream}:done:${id}`;
+}
+
+/** 重试计数键：记录某条消息被巡检认领了几次 */
+function retryKey(id: string): string {
+  return `${config.redis.logStream}:retry:${id}`;
+}
+
+/** 死信 Stream 键名 */
+function deadStreamKey(): string {
+  return `${config.redis.logStream}${DEAD_STREAM_SUFFIX}`;
+}
 
 /** 消费者名，多节点时各自持有独立名称，便于排查消息归属 */
 const consumerName = `node-${process.pid}`;
@@ -40,8 +69,10 @@ export async function enqueueLog(type: LogType, payload: Record<string, unknown>
   if (!client) return false;
 
   try {
+    // MAXLEN ~ 近似裁剪：生产端限长，避免消费者长时间挂掉把 Redis 撑爆
     await client.xadd(
       config.redis.logStream,
+      'MAXLEN', '~', STREAM_MAXLEN,
       '*',
       'type',
       type,
@@ -134,6 +165,10 @@ export async function startLogQueueConsumer(): Promise<void> {
     consumerClient = client;
     running = true;
     void consumeLoop();
+    // pending 巡检：消费者中途崩溃/落库失败的消息不会永远卡在 pending
+    reclaimTimer = setInterval(() => {
+      void recoverPending();
+    }, RECLAIM_INTERVAL_MS);
     log.INFO(
       `日志消费者已启动 stream=${config.redis.logStream} group=${config.redis.logGroup} consumer=${consumerName}`
     );
@@ -148,6 +183,10 @@ export async function startLogQueueConsumer(): Promise<void> {
  */
 export async function stopLogQueueConsumer(): Promise<void> {
   running = false;
+  if (reclaimTimer) {
+    clearInterval(reclaimTimer);
+    reclaimTimer = null;
+  }
   const client = consumerClient;
   consumerClient = null;
   if (!client) return;
@@ -177,20 +216,7 @@ async function consumeLoop(): Promise<void> {
 
       for (const [, messages] of reply ?? []) {
         for (const [id, fields] of messages) {
-          const message = parseMessage(fields);
-          if (!message) {
-            log.WARN(`日志消息格式非法，已丢弃 id=${id}`);
-            await client.xack(config.redis.logStream, config.redis.logGroup, id);
-            continue;
-          }
-
-          try {
-            await persistLog(message.type, message.payload);
-            await client.xack(config.redis.logStream, config.redis.logGroup, id);
-          } catch (error) {
-            // 不 ACK：消息留在 pending 列表，等待人工或后续重试，避免日志静默丢失
-            log.ERROR(`日志落库失败 id=${id}，保留在待确认队列: ${String(error)}`);
-          }
+          await handleMessage(client, id, fields);
         }
       }
     } catch (error) {
@@ -199,6 +225,147 @@ async function consumeLoop(): Promise<void> {
       await sleep(RETRY_DELAY_MS);
     }
   }
+}
+
+/**
+ * 处理单条消息：幂等去重 → 落库 → XACK
+ * 去重键用 SET NX 抢占，保证同一条消息被重复投递时只写一次库
+ */
+async function handleMessage(client: Redis, id: string, fields: string[]): Promise<void> {
+  const message = parseMessage(fields);
+  if (!message) {
+    log.WARN(`日志消息格式非法，已丢弃 id=${id}`);
+    await client.xack(config.redis.logStream, config.redis.logGroup, id);
+    return;
+  }
+
+  const key = dedupKey(id);
+  const first = await client.set(key, '1', 'EX', DEDUP_TTL_SECONDS, 'NX');
+  if (first !== 'OK') {
+    // 已经处理过（重复消费），直接确认，不再落库
+    await client.xack(config.redis.logStream, config.redis.logGroup, id);
+    return;
+  }
+
+  try {
+    await persistLog(message.type, message.payload);
+    await client.xack(config.redis.logStream, config.redis.logGroup, id);
+  } catch (error) {
+    // 落库失败：撤掉去重标记并故意不 ACK，消息留在 pending，由 recoverPending 认领重试
+    await client.del(key).catch(() => undefined);
+    log.ERROR(`日志落库失败 id=${id}，保留在待确认队列: ${String(error)}`);
+  }
+}
+
+/**
+ * pending 巡检：认领超时未 ACK 的消息并重试，超过上限转入死信 Stream
+ * 对应标准里「消息丢失」的兜底手段（三端确认 + 重投递 + 死信）
+ */
+async function recoverPending(): Promise<void> {
+  const client = consumerClient;
+  if (!client || !running) return;
+
+  try {
+    // XAUTOCLAIM 返回 [下一个游标, 认领到的消息, 已被删除的消息 id]
+    const reply = (await client.xautoclaim(
+      config.redis.logStream,
+      config.redis.logGroup,
+      consumerName,
+      RECLAIM_MIN_IDLE_MS,
+      '0-0',
+      'COUNT',
+      READ_COUNT
+    )) as [string, [string, string[]][]?, string[]?] | null;
+
+    const messages = reply?.[1] ?? [];
+    if (messages.length === 0) return;
+
+    for (const [id, fields] of messages) {
+      const message = parseMessage(fields);
+      if (!message) {
+        await client.xack(config.redis.logStream, config.redis.logGroup, id);
+        continue;
+      }
+
+      const key = retryKey(id);
+      const attempts = await client.incr(key);
+      await client.expire(key, DEDUP_TTL_SECONDS);
+
+      if (attempts > MAX_RETRY) {
+        // 重试耗尽：转死信 Stream 保留现场，ACk 原消息避免无限占用 pending
+        await client.xadd(
+          deadStreamKey(),
+          '*',
+          'type', message.type,
+          'payload', JSON.stringify(message.payload),
+          'failed_id', id,
+          'reason', 'retry-exhausted'
+        );
+        await client.xack(config.redis.logStream, config.redis.logGroup, id);
+        await client.del(key);
+        log.ERROR(`日志消息重试 ${MAX_RETRY} 次仍失败，已转死信 id=${id}`);
+        continue;
+      }
+
+      try {
+        await persistLog(message.type, message.payload);
+        await client.set(dedupKey(id), '1', 'EX', DEDUP_TTL_SECONDS);
+        await client.xack(config.redis.logStream, config.redis.logGroup, id);
+        await client.del(key);
+      } catch (error) {
+        log.ERROR(`日志消息重试第 ${attempts} 次仍失败 id=${id}: ${String(error)}`);
+      }
+    }
+
+    log.INFO(`pending 巡检：认领并重试 ${messages.length} 条超时消息`);
+  } catch (error) {
+    if (!running) return;
+    log.WARN(`pending 巡检异常: ${String(error)}`);
+  }
+}
+
+/** 队列运行状态（堆积治理的可观测入口，供 /api/v1/logs/queue 展示） */
+export interface LogQueueStats {
+  /** Redis 是否可用（false 表示已降级为直写 MySQL） */
+  enabled: boolean;
+  stream: string;
+  group: string;
+  /** Stream 中消息总数 */
+  streamLength: number;
+  /** 已投递但未 ACK 的消息数 */
+  pendingCount: number;
+  /** 死信消息数 */
+  deadLetters: number;
+}
+
+/** 读取队列长度 / pending / 死信数量 */
+export async function getQueueStats(): Promise<LogQueueStats> {
+  const stats: LogQueueStats = {
+    enabled: false,
+    stream: config.redis.logStream,
+    group: config.redis.logGroup,
+    streamLength: 0,
+    pendingCount: 0,
+    deadLetters: 0
+  };
+
+  const client = getRedisClient();
+  if (!client) return stats;
+  stats.enabled = true;
+
+  try {
+    stats.streamLength = Number(await client.xlen(config.redis.logStream));
+    const pending = (await client.xpending(
+      config.redis.logStream,
+      config.redis.logGroup
+    )) as unknown[];
+    stats.pendingCount = Number(Array.isArray(pending) ? pending[0] : 0) || 0;
+    stats.deadLetters = Number(await client.xlen(deadStreamKey()));
+  } catch (error) {
+    log.WARN(`读取日志队列状态失败: ${String(error)}`);
+  }
+
+  return stats;
 }
 
 /** 解析 Stream 字段数组 ['type','error','payload','{...}'] */

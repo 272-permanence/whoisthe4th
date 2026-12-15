@@ -57,8 +57,9 @@ function goBack() {
       <header class="topbar">
         <span class="current">{{ route.meta.title || '' }}</span>
         <div class="user-area">
-          <span>{{ user?.username }}（{{ user?.role }}）</span>
-          <button class="ghost-btn" @click="goBack">返回我的</button>
+          <span class="username">{{ user?.username }}（{{ user?.role }}）</span>
+          <span class="divider" aria-hidden="true"></span>
+          <button class="ghost-btn" @click="goBack">返回前台</button>
           <button class="danger-btn" @click="handleLogout">退出登录</button>
         </div>
       </header>
@@ -125,10 +126,16 @@ function goBack() {
 .topbar .current { font-size: 16px; font-weight: 600; color: #303A35; }
 .user-area {
   display: flex;
-  gap: 12px;
+  gap: 10px;
   align-items: center;
   font-size: 13px;
   color: #7B827D;
+}
+.user-area .username { margin-right: 2px; }
+.user-area .divider {
+  width: 1px;
+  height: 18px;
+  background: #E8E8E2;
 }
 .user-area button {
   padding: 5px 14px;
@@ -145,11 +152,11 @@ function goBack() {
 }
 .user-area .ghost-btn:hover { background: #E9EFEA; border-color: #D0D7D1; }
 .user-area .danger-btn {
-  border: 1px solid #E8E8E2;
+  border: 1px solid #EAD3CF;
   background: #FFFFFF;
-  color: #7B827D;
+  color: #C45F55;
 }
-.user-area .danger-btn:hover { background: #F1F2EE; color: #C45F55; }
+.user-area .danger-btn:hover { background: #FBEEEC; border-color: #DFB6B0; }
 .content-area { flex: 1; padding: 24px; overflow-y: auto; }
 
 @media (max-width: 768px) {
