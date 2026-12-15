@@ -7,35 +7,35 @@
  *              播放过程中用 AnalyserNode 采样音频振幅，实时驱动数字人口型开合；
  *              流中断时携带 lastSeq 自动重连续传，避免重头播放。
  */
-import { onBeforeUnmount, readonly, ref, type Ref } from 'vue'
-import { buildTtsStreamUrl } from '../api/asrTts'
+import { onBeforeUnmount, readonly, ref, type Ref } from 'vue';
+import { buildTtsStreamUrl } from '../api/asrTts';
 import {
   LIP_SYNC_ATTACK,
   LIP_SYNC_RELEASE,
   LIP_SYNC_RMS_REFERENCE,
   TTS_MAX_RECONNECT,
   TTS_RECONNECT_BASE_DELAY_MS
-} from '../constants/interactionConstants'
-import type { TtsAudioPayload, TtsDonePayload, TtsErrorPayload, TtsMetaPayload } from '../types/interaction'
-import { computeRms } from '../utils/audioLevel'
+} from '../constants/interactionConstants';
+import type { TtsAudioPayload, TtsDonePayload, TtsErrorPayload, TtsMetaPayload } from '../types/interaction';
+import { computeRms } from '../utils/audioLevel';
 
 /** SSE 事件名，需与后端 SseEventEnum 保持一致 */
-const SSE_EVENT_META = 'meta'
-const SSE_EVENT_AUDIO = 'audio'
-const SSE_EVENT_DONE = 'done'
-const SSE_EVENT_ERROR = 'error'
+const SSE_EVENT_META = 'meta';
+const SSE_EVENT_AUDIO = 'audio';
+const SSE_EVENT_DONE = 'done';
+const SSE_EVENT_ERROR = 'error';
 /** Edge-TTS 输出 MP3 对应的 MIME */
-const MIME_AUDIO_MPEG = 'audio/mpeg'
+const MIME_AUDIO_MPEG = 'audio/mpeg';
 /** 离线模拟合成器输出 WAV 对应的 MIME */
-const MIME_AUDIO_WAV = 'audio/wav'
+const MIME_AUDIO_WAV = 'audio/wav';
 /** 未收到 meta 事件时的兜底 MIME */
-const DEFAULT_STREAM_MIME = MIME_AUDIO_MPEG
+const DEFAULT_STREAM_MIME = MIME_AUDIO_MPEG;
 /** 频谱分析节点的 FFT 大小 */
-const ANALYSER_FFT_SIZE = 512
+const ANALYSER_FFT_SIZE = 512;
 /** 口型驱动采样的时间间隔（毫秒） */
-const LIP_SYNC_INTERVAL_MS = 40
+const LIP_SYNC_INTERVAL_MS = 40;
 /** 重连续传时的退避倍数 */
-const RECONNECT_BACKOFF_FACTOR = 2
+const RECONNECT_BACKOFF_FACTOR = 2;
 
 /** TTS 流式播放控制器 */
 export interface TtsStreamController {
@@ -59,12 +59,12 @@ export interface TtsStreamController {
  * @returns 解码后的字节数组
  */
 function decodeBase64(base64: string): Uint8Array<ArrayBuffer> {
-  const binary = atob(base64)
-  const bytes = new Uint8Array(binary.length)
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
   for (let index = 0; index < binary.length; index += 1) {
-    bytes[index] = binary.charCodeAt(index)
+    bytes[index] = binary.charCodeAt(index);
   }
-  return bytes
+  return bytes;
 }
 
 /** 播报前的文本清理规则：Markdown 符号、表情等不应被朗读 */
@@ -92,7 +92,7 @@ const SPEECH_TEXT_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/[*#~`^|]/g, ''],
   /** 表情符号（含变体选择符与零宽连接符） */
   [/\p{Extended_Pictographic}|\uFE0F|\u200D/gu, '']
-]
+];
 
 /**
  * 把回答文本转换为适合朗读的纯文本，去掉 Markdown 符号与表情
@@ -100,11 +100,11 @@ const SPEECH_TEXT_RULES: ReadonlyArray<readonly [RegExp, string]> = [
  * @returns 只含可朗读文字与标点的文本
  */
 function toSpeechText(text: string): string {
-  let plain = text
+  let plain = text;
   for (const [pattern, replacement] of SPEECH_TEXT_RULES) {
-    plain = plain.replace(pattern, replacement)
+    plain = plain.replace(pattern, replacement);
   }
-  return plain.replace(/\s+/g, ' ').trim()
+  return plain.replace(/\s+/g, ' ').trim();
 }
 
 /**
@@ -114,7 +114,7 @@ function toSpeechText(text: string): string {
  * @returns 含有可朗读字符返回 true
  */
 function hasSpeakableContent(text: string): boolean {
-  return /[\p{L}\p{N}]/u.test(text)
+  return /[\p{L}\p{N}]/u.test(text);
 }
 
 /**
@@ -122,40 +122,40 @@ function hasSpeakableContent(text: string): boolean {
  * @returns 流式播放控制器
  */
 export function useTtsStream(): TtsStreamController {
-  const isStreaming = ref(false)
-  const mouthOpen = ref(0)
-  const provider = ref('')
-  const errorMessage = ref('')
+  const isStreaming = ref(false);
+  const mouthOpen = ref(0);
+  const provider = ref('');
+  const errorMessage = ref('');
 
-  let eventSource: EventSource | null = null
-  let audioElement: HTMLAudioElement | null = null
-  let audioContext: AudioContext | null = null
-  let analyser: AnalyserNode | null = null
-  let analyserBuffer: Uint8Array<ArrayBuffer> | null = null
-  let mediaSource: MediaSource | null = null
-  let sourceBuffer: SourceBuffer | null = null
-  let mediaSourceUrl = ''
-  let lipSyncTimer: number | null = null
-  let reconnectTimer: number | null = null
-  let lastSeq = 0
-  let reconnectCount = 0
-  let currentText = ''
-  let hasReceivedDone = false
-  let isUsingMediaSource = false
-  let streamMimeType = DEFAULT_STREAM_MIME
+  let eventSource: EventSource | null = null;
+  let audioElement: HTMLAudioElement | null = null;
+  let audioContext: AudioContext | null = null;
+  let analyser: AnalyserNode | null = null;
+  let analyserBuffer: Uint8Array<ArrayBuffer> | null = null;
+  let mediaSource: MediaSource | null = null;
+  let sourceBuffer: SourceBuffer | null = null;
+  let mediaSourceUrl = '';
+  let lipSyncTimer: number | null = null;
+  let reconnectTimer: number | null = null;
+  let lastSeq = 0;
+  let reconnectCount = 0;
+  let currentText = '';
+  let hasReceivedDone = false;
+  let isUsingMediaSource = false;
+  let streamMimeType = DEFAULT_STREAM_MIME;
   /** 「等待用户点击后恢复播放」的监听，避免自动播放被拦截后永久无声 */
-  let userUnlockRetryHandler: (() => void) | null = null
+  let userUnlockRetryHandler: (() => void) | null = null;
   /** 本次流收到的全部分片，MSE 写入失败或不可用时据此整段播放 */
-  const receivedChunks: Uint8Array<ArrayBuffer>[] = []
+  const receivedChunks: Uint8Array<ArrayBuffer>[] = [];
   /** 下一个待写入 SourceBuffer 的分片下标 */
-  let nextAppendIndex = 0
+  let nextAppendIndex = 0;
 
   /**
    * 启动口型驱动采样
    */
   function startLipSync(): void {
     if (lipSyncTimer === null) {
-      lipSyncTimer = window.setInterval(runLipSyncTick, LIP_SYNC_INTERVAL_MS)
+      lipSyncTimer = window.setInterval(runLipSyncTick, LIP_SYNC_INTERVAL_MS);
     }
   }
 
@@ -164,10 +164,10 @@ export function useTtsStream(): TtsStreamController {
    */
   function stopLipSync(): void {
     if (lipSyncTimer !== null) {
-      window.clearInterval(lipSyncTimer)
-      lipSyncTimer = null
+      window.clearInterval(lipSyncTimer);
+      lipSyncTimer = null;
     }
-    mouthOpen.value = 0
+    mouthOpen.value = 0;
   }
 
   /**
@@ -175,33 +175,33 @@ export function useTtsStream(): TtsStreamController {
    */
   function runLipSyncTick(): void {
     if (analyser === null || analyserBuffer === null) {
-      return
+      return;
     }
-    analyser.getByteTimeDomainData(analyserBuffer)
-    const rms = computeRms(analyserBuffer)
-    const target = Math.min(1, rms / LIP_SYNC_RMS_REFERENCE)
+    analyser.getByteTimeDomainData(analyserBuffer);
+    const rms = computeRms(analyserBuffer);
+    const target = Math.min(1, rms / LIP_SYNC_RMS_REFERENCE);
     // 张嘴快、闭嘴慢，更接近真实说话的口型节奏
-    const coefficient = target > mouthOpen.value ? LIP_SYNC_ATTACK : LIP_SYNC_RELEASE
-    mouthOpen.value += (target - mouthOpen.value) * coefficient
+    const coefficient = target > mouthOpen.value ? LIP_SYNC_ATTACK : LIP_SYNC_RELEASE;
+    mouthOpen.value += (target - mouthOpen.value) * coefficient;
   }
 
   /**
    * 建立 Audio → Analyser → 扬声器 的播放与分析链路
    */
   function preparePlayback(): void {
-    audioContext = new AudioContext()
-    void audioContext.resume()
-    analyser = audioContext.createAnalyser()
-    analyser.fftSize = ANALYSER_FFT_SIZE
-    analyserBuffer = new Uint8Array(analyser.fftSize)
-    audioElement = new Audio()
+    audioContext = new AudioContext();
+    void audioContext.resume();
+    analyser = audioContext.createAnalyser();
+    analyser.fftSize = ANALYSER_FFT_SIZE;
+    analyserBuffer = new Uint8Array(analyser.fftSize);
+    audioElement = new Audio();
     audioElement.addEventListener('ended', () => {
-      stopLipSync()
-      isStreaming.value = false
-    })
-    const sourceNode = audioContext.createMediaElementSource(audioElement)
-    sourceNode.connect(analyser)
-    analyser.connect(audioContext.destination)
+      stopLipSync();
+      isStreaming.value = false;
+    });
+    const sourceNode = audioContext.createMediaElementSource(audioElement);
+    sourceNode.connect(analyser);
+    analyser.connect(audioContext.destination);
   }
 
   /**
@@ -211,15 +211,15 @@ export function useTtsStream(): TtsStreamController {
    */
   async function playAudio(): Promise<void> {
     if (audioElement === null) {
-      return
+      return;
     }
     try {
-      await audioElement.play()
-      detachUserUnlockRetry()
-      errorMessage.value = ''
-      startLipSync()
+      await audioElement.play();
+      detachUserUnlockRetry();
+      errorMessage.value = '';
+      startLipSync();
     } catch {
-      attachUserUnlockRetry()
+      attachUserUnlockRetry();
     }
   }
 
@@ -228,14 +228,14 @@ export function useTtsStream(): TtsStreamController {
    */
   function attachUserUnlockRetry(): void {
     if (userUnlockRetryHandler !== null) {
-      return
+      return;
     }
-    errorMessage.value = '浏览器暂时阻止了语音播放，点击页面任意位置即可继续播放'
+    errorMessage.value = '浏览器暂时阻止了语音播放，点击页面任意位置即可继续播放';
     userUnlockRetryHandler = () => {
-      detachUserUnlockRetry()
-      void playAudio()
-    }
-    document.addEventListener('click', userUnlockRetryHandler)
+      detachUserUnlockRetry();
+      void playAudio();
+    };
+    document.addEventListener('click', userUnlockRetryHandler);
   }
 
   /**
@@ -243,10 +243,10 @@ export function useTtsStream(): TtsStreamController {
    */
   function detachUserUnlockRetry(): void {
     if (userUnlockRetryHandler === null) {
-      return
+      return;
     }
-    document.removeEventListener('click', userUnlockRetryHandler)
-    userUnlockRetryHandler = null
+    document.removeEventListener('click', userUnlockRetryHandler);
+    userUnlockRetryHandler = null;
   }
 
   /**
@@ -254,18 +254,18 @@ export function useTtsStream(): TtsStreamController {
    */
   function appendPendingChunks(): void {
     if (sourceBuffer === null || sourceBuffer.updating) {
-      return
+      return;
     }
     if (nextAppendIndex >= receivedChunks.length) {
-      return
+      return;
     }
-    const chunk = receivedChunks[nextAppendIndex]
-    nextAppendIndex += 1
+    const chunk = receivedChunks[nextAppendIndex];
+    nextAppendIndex += 1;
     try {
-      sourceBuffer.appendBuffer(chunk)
+      sourceBuffer.appendBuffer(chunk);
     } catch {
       // 分片损坏或缓冲区超限时放弃 MSE，改由 done 事件整段播放兜底
-      handleMediaSourceFailure()
+      handleMediaSourceFailure();
     }
   }
 
@@ -274,13 +274,13 @@ export function useTtsStream(): TtsStreamController {
    */
   function finishMediaSource(): void {
     if (mediaSource === null || sourceBuffer === null) {
-      return
+      return;
     }
     if (sourceBuffer.updating || nextAppendIndex < receivedChunks.length) {
-      return
+      return;
     }
     if (mediaSource.readyState === 'open') {
-      mediaSource.endOfStream()
+      mediaSource.endOfStream();
     }
   }
 
@@ -288,20 +288,20 @@ export function useTtsStream(): TtsStreamController {
    * MSE 写入失败：退化为整段播放，保证仍有声音输出
    */
   function handleMediaSourceFailure(): void {
-    isUsingMediaSource = false
+    isUsingMediaSource = false;
     if (audioElement !== null) {
-      audioElement.pause()
-      audioElement.removeAttribute('src')
+      audioElement.pause();
+      audioElement.removeAttribute('src');
     }
     if (mediaSourceUrl !== '') {
-      URL.revokeObjectURL(mediaSourceUrl)
-      mediaSourceUrl = ''
+      URL.revokeObjectURL(mediaSourceUrl);
+      mediaSourceUrl = '';
     }
-    mediaSource = null
-    sourceBuffer = null
-    stopLipSync()
+    mediaSource = null;
+    sourceBuffer = null;
+    stopLipSync();
     if (hasReceivedDone) {
-      playAllAsBlob()
+      playAllAsBlob();
     }
   }
 
@@ -314,33 +314,33 @@ export function useTtsStream(): TtsStreamController {
       typeof MediaSource === 'undefined' ||
       !MediaSource.isTypeSupported(streamMimeType)
     ) {
-      return
+      return;
     }
-    const source = new MediaSource()
-    mediaSource = source
-    mediaSourceUrl = URL.createObjectURL(source)
-    audioElement.src = mediaSourceUrl
-    isUsingMediaSource = true
+    const source = new MediaSource();
+    mediaSource = source;
+    mediaSourceUrl = URL.createObjectURL(source);
+    audioElement.src = mediaSourceUrl;
+    isUsingMediaSource = true;
     source.addEventListener(
       'sourceopen',
       () => {
         if (mediaSource === null || audioElement === null || !isUsingMediaSource) {
-          return
+          return;
         }
-        const buffer = mediaSource.addSourceBuffer(streamMimeType)
-        sourceBuffer = buffer
+        const buffer = mediaSource.addSourceBuffer(streamMimeType);
+        sourceBuffer = buffer;
         buffer.addEventListener('updateend', () => {
-          appendPendingChunks()
+          appendPendingChunks();
           if (hasReceivedDone) {
-            finishMediaSource()
+            finishMediaSource();
           }
-        })
-        buffer.addEventListener('error', handleMediaSourceFailure)
-        appendPendingChunks()
-        void playAudio()
+        });
+        buffer.addEventListener('error', handleMediaSourceFailure);
+        appendPendingChunks();
+        void playAudio();
       },
       { once: true }
-    )
+    );
   }
 
   /**
@@ -348,21 +348,21 @@ export function useTtsStream(): TtsStreamController {
    */
   function playAllAsBlob(): void {
     if (audioElement === null || receivedChunks.length === 0) {
-      return
+      return;
     }
-    const totalBytes = receivedChunks.reduce((sum, part) => sum + part.length, 0)
-    const merged = new Uint8Array(totalBytes)
-    let offset = 0
+    const totalBytes = receivedChunks.reduce((sum, part) => sum + part.length, 0);
+    const merged = new Uint8Array(totalBytes);
+    let offset = 0;
     for (const part of receivedChunks) {
-      merged.set(part, offset)
-      offset += part.length
+      merged.set(part, offset);
+      offset += part.length;
     }
     if (mediaSourceUrl !== '') {
-      URL.revokeObjectURL(mediaSourceUrl)
+      URL.revokeObjectURL(mediaSourceUrl);
     }
-    mediaSourceUrl = URL.createObjectURL(new Blob([merged], { type: streamMimeType }))
-    audioElement.src = mediaSourceUrl
-    void playAudio()
+    mediaSourceUrl = URL.createObjectURL(new Blob([merged], { type: streamMimeType }));
+    audioElement.src = mediaSourceUrl;
+    void playAudio();
   }
 
   /**
@@ -370,9 +370,9 @@ export function useTtsStream(): TtsStreamController {
    * @param payload audio 事件负载
    */
   function handleAudioPayload(payload: TtsAudioPayload): void {
-    lastSeq = Math.max(lastSeq, payload.seq)
-    receivedChunks.push(decodeBase64(payload.chunk))
-    appendPendingChunks()
+    lastSeq = Math.max(lastSeq, payload.seq);
+    receivedChunks.push(decodeBase64(payload.chunk));
+    appendPendingChunks();
   }
 
   /**
@@ -380,9 +380,9 @@ export function useTtsStream(): TtsStreamController {
    * @param payload meta 事件负载
    */
   function handleMetaPayload(payload: TtsMetaPayload): void {
-    provider.value = payload.provider
-    streamMimeType = payload.format === 'wav' ? MIME_AUDIO_WAV : MIME_AUDIO_MPEG
-    startMediaSourcePlayback()
+    provider.value = payload.provider;
+    streamMimeType = payload.format === 'wav' ? MIME_AUDIO_WAV : MIME_AUDIO_MPEG;
+    startMediaSourcePlayback();
   }
 
   /**
@@ -390,25 +390,25 @@ export function useTtsStream(): TtsStreamController {
    */
   function closeEventSource(): void {
     if (reconnectTimer !== null) {
-      window.clearTimeout(reconnectTimer)
-      reconnectTimer = null
+      window.clearTimeout(reconnectTimer);
+      reconnectTimer = null;
     }
-    eventSource?.close()
-    eventSource = null
+    eventSource?.close();
+    eventSource = null;
   }
 
   /**
    * 断线后退避重连，并携带已收到的分片序号续传
    */
   function scheduleReconnect(): void {
-    reconnectCount += 1
-    const delayMs = TTS_RECONNECT_BASE_DELAY_MS * RECONNECT_BACKOFF_FACTOR ** (reconnectCount - 1)
+    reconnectCount += 1;
+    const delayMs = TTS_RECONNECT_BASE_DELAY_MS * RECONNECT_BACKOFF_FACTOR ** (reconnectCount - 1);
     reconnectTimer = window.setTimeout(() => {
-      reconnectTimer = null
+      reconnectTimer = null;
       if (isStreaming.value) {
-        openStream()
+        openStream();
       }
-    }, delayMs)
+    }, delayMs);
   }
 
   /**
@@ -417,88 +417,88 @@ export function useTtsStream(): TtsStreamController {
    */
   function handleStreamFailure(payload: TtsErrorPayload | null): void {
     if (payload !== null) {
-      errorMessage.value = payload.message
-      hasReceivedDone = true
-      closeEventSource()
-      isStreaming.value = false
-      stopLipSync()
-      return
+      errorMessage.value = payload.message;
+      hasReceivedDone = true;
+      closeEventSource();
+      isStreaming.value = false;
+      stopLipSync();
+      return;
     }
     // 连接级异常：已正常收到 done 的忽略，否则退避重连续传
     if (hasReceivedDone || !isStreaming.value) {
-      return
+      return;
     }
-    closeEventSource()
+    closeEventSource();
     if (reconnectCount >= TTS_MAX_RECONNECT) {
-      errorMessage.value = '语音响应流中断，请重试'
-      isStreaming.value = false
-      stopLipSync()
-      return
+      errorMessage.value = '语音响应流中断，请重试';
+      isStreaming.value = false;
+      stopLipSync();
+      return;
     }
-    scheduleReconnect()
+    scheduleReconnect();
   }
 
   /**
    * 建立 SSE 连接并注册各事件处理
    */
   function openStream(): void {
-    const source = new EventSource(buildTtsStreamUrl({ text: currentText, lastSeq }))
-    eventSource = source
+    const source = new EventSource(buildTtsStreamUrl({ text: currentText, lastSeq }));
+    eventSource = source;
 
     source.addEventListener(SSE_EVENT_META, (event: MessageEvent) => {
-      handleMetaPayload(JSON.parse(event.data) as TtsMetaPayload)
-    })
+      handleMetaPayload(JSON.parse(event.data) as TtsMetaPayload);
+    });
     source.addEventListener(SSE_EVENT_AUDIO, (event: MessageEvent) => {
-      handleAudioPayload(JSON.parse(event.data) as TtsAudioPayload)
-    })
+      handleAudioPayload(JSON.parse(event.data) as TtsAudioPayload);
+    });
     source.addEventListener(SSE_EVENT_DONE, (event: MessageEvent) => {
-      provider.value = (JSON.parse(event.data) as TtsDonePayload).provider
-      hasReceivedDone = true
-      closeEventSource()
+      provider.value = (JSON.parse(event.data) as TtsDonePayload).provider;
+      hasReceivedDone = true;
+      closeEventSource();
       if (!isUsingMediaSource || sourceBuffer === null) {
-        playAllAsBlob()
-        return
+        playAllAsBlob();
+        return;
       }
-      appendPendingChunks()
-      finishMediaSource()
-    })
+      appendPendingChunks();
+      finishMediaSource();
+    });
     source.addEventListener(SSE_EVENT_ERROR, (event: Event) => {
       // 同名事件既可来自后端下发的 error 事件，也可能是连接级异常，按类型区分处理
       if (event instanceof MessageEvent) {
-        handleStreamFailure(JSON.parse(event.data) as TtsErrorPayload)
-        return
+        handleStreamFailure(JSON.parse(event.data) as TtsErrorPayload);
+        return;
       }
-      handleStreamFailure(null)
-    })
+      handleStreamFailure(null);
+    });
   }
 
   /**
    * 释放播放与分析资源
    */
   function releasePlayback(): void {
-    detachUserUnlockRetry()
+    detachUserUnlockRetry();
     if (audioElement !== null) {
-      audioElement.pause()
-      audioElement.removeAttribute('src')
+      audioElement.pause();
+      audioElement.removeAttribute('src');
     }
     if (mediaSourceUrl !== '') {
-      URL.revokeObjectURL(mediaSourceUrl)
-      mediaSourceUrl = ''
+      URL.revokeObjectURL(mediaSourceUrl);
+      mediaSourceUrl = '';
     }
     if (audioContext !== null) {
-      void audioContext.close()
+      void audioContext.close();
     }
-    receivedChunks.length = 0
-    nextAppendIndex = 0
-    audioElement = null
-    audioContext = null
-    analyser = null
-    analyserBuffer = null
-    mediaSource = null
-    sourceBuffer = null
-    isUsingMediaSource = false
-    streamMimeType = DEFAULT_STREAM_MIME
-    stopLipSync()
+    receivedChunks.length = 0;
+    nextAppendIndex = 0;
+    audioElement = null;
+    audioContext = null;
+    analyser = null;
+    analyserBuffer = null;
+    mediaSource = null;
+    sourceBuffer = null;
+    isUsingMediaSource = false;
+    streamMimeType = DEFAULT_STREAM_MIME;
+    stopLipSync();
   }
 
   /**
@@ -507,35 +507,35 @@ export function useTtsStream(): TtsStreamController {
    */
   function speak(text: string): void {
     // 先彻底结束上一次播报，避免多条流叠加
-    stop()
+    stop();
     // 只朗读文字内容，去掉 Markdown 符号与表情，避免读出「星号」等符号名
-    const trimmed = toSpeechText(text)
+    const trimmed = toSpeechText(text);
     // 纯符号/纯表情的分片直接跳过，否则 edge-tts 会因无音频内容报错
     if (!hasSpeakableContent(trimmed)) {
-      return
+      return;
     }
-    currentText = trimmed
-    errorMessage.value = ''
-    isStreaming.value = true
-    preparePlayback()
-    openStream()
+    currentText = trimmed;
+    errorMessage.value = '';
+    isStreaming.value = true;
+    preparePlayback();
+    openStream();
   }
 
   /**
    * 立即停止播报并释放全部资源
    */
   function stop(): void {
-    closeEventSource()
-    reconnectCount = 0
-    lastSeq = 0
-    currentText = ''
-    hasReceivedDone = false
-    provider.value = ''
-    isStreaming.value = false
-    releasePlayback()
+    closeEventSource();
+    reconnectCount = 0;
+    lastSeq = 0;
+    currentText = '';
+    hasReceivedDone = false;
+    provider.value = '';
+    isStreaming.value = false;
+    releasePlayback();
   }
 
-  onBeforeUnmount(stop)
+  onBeforeUnmount(stop);
 
   return {
     isStreaming: readonly(isStreaming),
@@ -544,5 +544,5 @@ export function useTtsStream(): TtsStreamController {
     errorMessage: readonly(errorMessage),
     speak,
     stop
-  }
+  };
 }

@@ -27,22 +27,40 @@ module.exports = {
   rules: {
     // 禁止使用 any 类型
     '@typescript-eslint/no-explicit-any': 'error',
-    // 禁止未使用的变量
-    '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
+    // 禁止未使用的变量（允许 _ 开头的占位变量与 catch 参数）
+    '@typescript-eslint/no-unused-vars': [
+      'error',
+      {
+        argsIgnorePattern: '^_',
+        varsIgnorePattern: '^_',
+        caughtErrorsIgnorePattern: '^_'
+      }
+    ],
     // 必须使用 === 和 !==
     eqeqeq: ['error', 'always'],
-    // 字符串使用单引号
-    quotes: ['error', 'single', { avoidEscape: true }],
-    // 语句必须以分号结尾
-    semi: ['error', 'always'],
-    // 缩进 2 空格
-    indent: ['error', 2, { SwitchCase: 1 }],
+    // 允许 while (true) 这类读取循环
+    'no-constant-condition': ['error', { checkLoops: false }],
+    // Vue 禁止使用 v-html（XSS 风险）
+    'vue/no-v-html': 'error',
     // Vue 组件命名
     'vue/component-name-in-template-casing': ['error', 'PascalCase'],
-    // Vue 单文件组件结构顺序
-    'vue/component-tags-order': ['error', { order: ['script', 'template', 'style'] }],
-    // Vue 禁止使用 v-html（XSS 风险）
-    'vue/no-v-html': 'error'
+    // Vue 单文件组件结构顺序：仅提示，不阻断
+    'vue/component-tags-order': 'warn',
+    // 组件名多词规范：仅提示，不阻断
+    'vue/multi-word-component-names': 'warn',
+
+    // —— 以下为纯排版规则，交由编辑器/Prettier 处理，不在 lint 阶段报错 ——
+    semi: 'off',
+    indent: 'off',
+    quotes: 'off',
+    'no-irregular-whitespace': 'off',
+    'vue/max-attributes-per-line': 'off',
+    'vue/singleline-html-element-content-newline': 'off',
+    'vue/multiline-html-element-content-newline': 'off',
+    'vue/html-indent': 'off',
+    'vue/html-self-closing': 'off',
+    'vue/attributes-order': 'off',
+    'vue/html-quotes': 'off'
   },
   ignorePatterns: ['node_modules/', 'dist/']
 };

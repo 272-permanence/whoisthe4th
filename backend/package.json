@@ -6,6 +6,10 @@
     "dev": "tsx watch src/app.ts",
     "build": "tsc",
     "start": "node dist/app.js",
+    "lint": "eslint . --ext .js,.ts",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
     "job:daily": "tsx src/jobs/run.ts daily",
     "job:realtime": "tsx src/jobs/run.ts realtime",
     "job:hot": "tsx src/jobs/run.ts hot",
@@ -49,7 +53,12 @@
     "@types/node": "^24.13.3",
     "@types/node-cron": "^3.0.11",
     "@types/nodemailer": "^8.0.2",
+    "@typescript-eslint/eslint-plugin": "^8.75.0",
+    "@typescript-eslint/parser": "^8.75.0",
+    "@vitest/coverage-v8": "^5.1.2",
+    "eslint": "^8.57.1",
     "tsx": "^4.20.5",
-    "typescript": "^5.9.2"
+    "typescript": "^5.9.2",
+    "vitest": "^5.1.2"
   }
 }

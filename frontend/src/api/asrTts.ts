@@ -30,6 +30,6 @@ export async function transcribeAudio(blob: Blob): Promise<AsrResultData> {
  * @returns 供 EventSource 订阅的完整 URL
  */
 export function buildTtsStreamUrl(params: { text: string; lastSeq: number }): string {
-  const query = new URLSearchParams({ text: params.text, lastSeq: String(params.lastSeq) })
-  return `${API_BASE_URL}${INTERACTION_API_PREFIX}/tts/stream?${query.toString()}`
+  const query = new URLSearchParams({ text: params.text, lastSeq: String(params.lastSeq) });
+  return `${API_BASE_URL}${INTERACTION_API_PREFIX}/tts/stream?${query.toString()}`;
 }

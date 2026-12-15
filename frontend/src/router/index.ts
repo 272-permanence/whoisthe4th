@@ -9,7 +9,7 @@
  *   - AdminLayout 嵌套：/admin → dashboard / content / products / kb / users / search
  *   - 路由守卫：统一用 userStore（成员D），逻辑来自成员C（真跳 login 不是 console.warn）
  */
-import { createRouter, createWebHistory } from 'vue-router';
+import { createRouter, createWebHistory, type RouteLocation } from 'vue-router';
 import { useUserStore } from '../stores/user';
 
 const routes = [
@@ -112,7 +112,7 @@ const routes = [
       },
       // 兼容旧链接：首页快捷入口「特色商品」与首页商品卡片仍用 /products
       { path: 'products', redirect: '/shop' },
-      { path: 'products/:id', redirect: (to: any) => `/shop/${to.params.id}` },
+      { path: 'products/:id', redirect: (to: RouteLocation) => `/shop/${to.params.id}` },
 
       // 商品支付（成员D · mock 支付链路：确认订单 → 模拟收银台 → 支付结果 → 我的订单）
       {
