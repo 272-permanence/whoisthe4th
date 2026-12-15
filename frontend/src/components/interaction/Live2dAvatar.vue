@@ -14,7 +14,6 @@ import type { Live2DModel as Live2DModelInstance } from 'pixi-live2d-display/cub
 import {
   LIVE2D_CORE_LOAD_TIMEOUT_MS,
   LIVE2D_CUBISM_CORE_SCRIPT_URL,
-  LIVE2D_FIT_RATIO,
   LIVE2D_MODEL_LOAD_TIMEOUT_MS,
   LIVE2D_MODEL_URL,
   LIVE2D_MOUTH_PARAM_ID
