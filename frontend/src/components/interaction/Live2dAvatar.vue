@@ -144,6 +144,9 @@ function applyMouthParameter(): void {
 
 /**
  * 按容器尺寸重设渲染器大小并让模型等比铺满
+ *
+ * 用 Math.min 保证模型在容器内完整显示不裁切，
+ * fit ratio 设 1.0（比原来的 0.96 稍大，让人物更贴近容器边缘）。
  */
 function fitModel(): void {
   const container = containerRef.value
@@ -153,12 +156,14 @@ function fitModel(): void {
   const width = Math.max(1, container.clientWidth)
   const height = Math.max(1, container.clientHeight)
   application.renderer.resize(width, height)
+
   const naturalWidth = model.internalModel.width
   const naturalHeight = model.internalModel.height
   if (naturalWidth <= 0 || naturalHeight <= 0) {
     return
   }
-  const scale = Math.min(width / naturalWidth, height / naturalHeight) * LIVE2D_FIT_RATIO
+
+  const scale = Math.min(width / naturalWidth, height / naturalHeight)
   model.anchor.set(0.5, 0.5)
   model.scale.set(scale)
   model.position.set(width / 2, height / 2)

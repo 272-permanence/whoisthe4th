@@ -8,7 +8,7 @@
  *              加载失败自动降级 Canvas 小导）+ 对话气泡列表 + 底部输入区。
  *              替换 D 之前临时挂在 TabBar 上的 PC 端 InteractionView.vue。
  */
-import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import Avatar from '../../components/common/Avatar.vue';
 import Live2dAvatar from '../../components/interaction/Live2dAvatar.vue';
 import { useAudioCapture } from '../../composables/useAudioCapture';
@@ -55,6 +55,19 @@ const {
 
 const displayError = computed(() => pipelineError.value || captureError.value || ttsError.value);
 const isBusy = computed(() => isRecognizing.value || isStreaming.value);
+
+/** 桌面端断点：与 CSS media query @media (min-width: 960px) 保持一致 */
+const isDesktop = ref(typeof window !== 'undefined' ? window.innerWidth >= 960 : false);
+function onResize(): void {
+  isDesktop.value = window.innerWidth >= 960;
+}
+onMounted(() => {
+  trackAutoBind();
+  window.addEventListener('resize', onResize);
+});
+onUnmounted(() => {
+  window.removeEventListener('resize', onResize);
+});
 
 /** 与 PC 端 /interact 统一：优先 Live2D 数字人，加载失败（弱网/CDN 超时）时降级为 Canvas 小导 */
 const useLive2d = ref(true);
@@ -212,10 +225,6 @@ async function onRate(turnId: string, rating: 'positive' | 'negative'): Promise<
     console.warn('[chat] 评分上报失败', err);
   }
 }
-
-onMounted(() => {
-  trackAutoBind();
-});
 </script>
 
 <template>
@@ -228,7 +237,7 @@ onMounted(() => {
       >
         <Live2dAvatar
           v-if="useLive2d"
-          height="64px"
+          :height="isDesktop ? '340px' : '64px'"
           :mouth-open="mouthOpen"
           :is-speaking="isStreaming"
           @unavailable="handleLive2dUnavailable"
@@ -236,7 +245,7 @@ onMounted(() => {
         <Avatar
           v-else
           mode="lip-sync"
-          size="md"
+          :size="isDesktop ? 'lg' : 'md'"
           :mouth-open="mouthOpen"
           :is-speaking="isStreaming"
         />
@@ -727,15 +736,15 @@ onMounted(() => {
 @media (min-width: 960px) {
   .mobile-chat {
     display: grid;
-    grid-template-columns: 360px minmax(0, 1fr);
+    grid-template-columns: 460px minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr) auto auto;
     grid-template-areas:
       'stage list'
       'stage error'
       'stage input';
     height: calc(100vh - 64px - 84px);
-    min-height: 560px;
-    max-width: 1080px;
+    min-height: 640px;
+    max-width: 1160px;
     margin: 0 auto;
     background: var(--color-surface);
     border: 1px solid var(--color-border);
@@ -762,11 +771,17 @@ onMounted(() => {
 
   .mobile-chat__avatar-wrap {
     order: -1;
-    width: 250px;
-    height: 281px;
+    width: 400px;
+    height: 420px;
     border-radius: var(--radius-md);
     border: 1px solid #D6E1D9;
     background: rgba(255, 255, 255, 0.65);
+  }
+
+  .mobile-chat__avatar-wrap :deep(canvas) {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
   }
 
   .mobile-chat__meta {

@@ -182,11 +182,12 @@ onMounted(() => {
     <aside class="interaction__avatar">
       <Live2dAvatar
         v-if="useLive2d"
+        height="520px"
         :mouth-open="mouthOpen"
         :is-speaking="isStreaming"
         @unavailable="handleLive2dUnavailable"
       />
-      <Avatar v-else mode="lip-sync" :mouth-open="mouthOpen" :is-speaking="isStreaming" />
+      <Avatar v-else size="lg" mode="lip-sync" :mouth-open="mouthOpen" :is-speaking="isStreaming" />
       <h2 class="interaction__name">数字人导览员 · 小导</h2>
       <p class="interaction__status">{{ avatarStatus }}</p>
       <p class="interaction__engine">渲染方式：{{ avatarRenderer }}</p>
@@ -221,7 +222,7 @@ onMounted(() => {
   flex-direction: column;
   gap: 20px;
   width: 100%;
-  max-width: 1180px;
+  max-width: 1280px;
   margin: 0 auto;
   padding: 32px 20px 48px;
 }
@@ -248,8 +249,8 @@ onMounted(() => {
 
 .interaction {
   display: grid;
-  grid-template-columns: 340px minmax(0, 1fr);
-  gap: 20px;
+  grid-template-columns: 500px minmax(0, 1fr);
+  gap: 24px;
   width: 100%;
   align-items: stretch;
 }
@@ -258,8 +259,8 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
-  padding: 20px 16px;
+  gap: 8px;
+  padding: 24px 20px 20px;
   border-radius: 18px;
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(148, 197, 255, 0.16);

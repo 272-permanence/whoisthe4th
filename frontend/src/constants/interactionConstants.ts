@@ -51,8 +51,8 @@ export const LIVE2D_MODEL_URL = import.meta.env.VITE_LIVE2D_MODEL_URL ?? LIVE2D_
 /** Live2D 口型同步参数 ID，与模型 model3.json 中 LipSync 分组声明的参数保持一致 */
 export const LIVE2D_MOUTH_PARAM_ID = 'ParamMouthOpenY';
 /** Cubism Core 脚本加载超时（毫秒），超时即判定 Live2D 不可用并降级为 Canvas 数字人 */
-export const LIVE2D_CORE_LOAD_TIMEOUT_MS = 8_000;
+export const LIVE2D_CORE_LOAD_TIMEOUT_MS = 20_000;
 /** 模型加载超时（毫秒），超时即判定 Live2D 不可用并降级为 Canvas 数字人 */
 export const LIVE2D_MODEL_LOAD_TIMEOUT_MS = 12_000;
-/** Live2D 形象在容器内的占高比例，留出上下留白 */
+/** Live2D 形象在容器内的占比，保证完整显示不裁切；放大靠让容器本身足够大 */
 export const LIVE2D_FIT_RATIO = 0.96;
