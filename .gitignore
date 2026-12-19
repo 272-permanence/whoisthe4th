@@ -37,3 +37,21 @@ verify-db-output.txt
 backups/
 # 本机一键启动脚本（含本机绝对路径，仅本地使用）
 start-local.ps1
+
+# 答辩稿 / 分享材料（仅本地保留，不推送远端）
+答辩PPT/
+ppt_work/
+log-tech-analysis/
+docs/成员D-任务逻辑线-答辩文档.md
+docs/成员D任务清单-景区导览AI数字人.xlsx
+docs/西湖AI智能导览平台-日志中心技术分享.pptx
+docs/交付自查/
+
+# 旧版 / 模板文档（仅保留最新版，旧版不入库）
+docs/接口文档/_旧版规划稿/
+docs/数据库设计模板(1).doc
+docs/西湖导览前端样式.docx
+
+# IDE 配置与本地运行缓存
+.idea/
+dump.rdb
