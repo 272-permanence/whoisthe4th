@@ -20,6 +20,9 @@ data/
 logs/
 *.log
 
+# 测试运行临时文件（含登录态/token，不入库）
+tests/.tmp/
+
 # IDE
 .idea/
 .vscode/
