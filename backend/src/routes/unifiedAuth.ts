@@ -31,6 +31,7 @@ import {
   loginByCertificate,
 } from '../services/unifiedAuthService.js';
 import { loginByExternal, recordLoginFail, recordLoginSuccess } from '../services/authService.js';
+import { validateBody } from '../utils/validate.js';
 import { consumeTicket } from '../services/ssoPlatform.js';
 import {
   captchaLimiter,
@@ -94,8 +95,9 @@ router.get('/providers', (_req, res) => {
 
 /** POST /api/v1/auth/email/code —— 发送邮箱验证码 */
 router.post('/email/code', emailCodeSendLimiter, loginFailIpLimiter, wrap(async (req, res) => {
-  const { email } = req.body ?? {};
-  if (!email || !EMAIL_REGEX.test(email)) throw new HttpError(400, ErrorCodeEnum.INVALID_PARAM, '邮箱格式错误');
+  const { email } = validateBody(req.body, {
+    email: { required: true, type: 'string', maxLength: 254, pattern: EMAIL_REGEX, label: '邮箱' }
+  });
   const r = await sendEmailCode(String(email));
   if ('error' in r) throw new HttpError(400, ErrorCodeEnum.INVALID_PARAM, r.error);
   ok(res, r);
@@ -103,9 +105,13 @@ router.post('/email/code', emailCodeSendLimiter, loginFailIpLimiter, wrap(async 
 
 /** POST /api/v1/auth/email/login —— 邮箱验证码登录 */
 router.post('/email/login', emailLoginLimiter, loginFailIpLimiter, wrap(async (req, res) => {
-  const { email, code } = req.body ?? {};
+  const body = validateBody(req.body, {
+    email: { required: true, type: 'string', maxLength: 254, pattern: EMAIL_REGEX, label: '邮箱' },
+    code: { required: true, type: 'string', pattern: /^\d{6}$/, label: '验证码' }
+  });
+  const email = String(body.email);
+  const code = String(body.code);
   const ip = realIp(req);
-  if (!email || !code) throw new HttpError(400, ErrorCodeEnum.INVALID_PARAM, '邮箱和验证码必填');
 
   const key = `email:${email}`;
   // 验证码校验 FIRST（队友版本 loginByEmail 不做）
@@ -135,8 +141,9 @@ router.post('/email/login', emailLoginLimiter, loginFailIpLimiter, wrap(async (r
 
 /** POST /api/v1/auth/phone/code —— 发送短信验证码 */
 router.post('/phone/code', phoneCodeSendLimiter, loginFailIpLimiter, wrap(async (req, res) => {
-  const { phone } = req.body ?? {};
-  if (!phone || !PHONE_REGEX.test(phone)) throw new HttpError(400, ErrorCodeEnum.INVALID_PARAM, '请输入正确的 11 位手机号');
+  const { phone } = validateBody(req.body, {
+    phone: { required: true, type: 'string', pattern: PHONE_REGEX, label: '手机号' }
+  });
   const r = await sendPhoneCode(String(phone));
   if ('error' in r) throw new HttpError(400, ErrorCodeEnum.INVALID_PARAM, r.error);
   ok(res, r);
@@ -144,9 +151,13 @@ router.post('/phone/code', phoneCodeSendLimiter, loginFailIpLimiter, wrap(async 
 
 /** POST /api/v1/auth/phone/login —— 手机号验证码登录 */
 router.post('/phone/login', phoneLoginLimiter, loginFailIpLimiter, wrap(async (req, res) => {
-  const { phone, code } = req.body ?? {};
+  const body = validateBody(req.body, {
+    phone: { required: true, type: 'string', pattern: PHONE_REGEX, label: '手机号' },
+    code: { required: true, type: 'string', pattern: /^\d{6}$/, label: '验证码' }
+  });
+  const phone = String(body.phone);
+  const code = String(body.code);
   const ip = realIp(req);
-  if (!phone || !code) throw new HttpError(400, ErrorCodeEnum.INVALID_PARAM, '手机号和验证码必填');
 
   const key = `phone:${phone}`;
   if (!verifyPhoneCode(String(phone), String(code))) {

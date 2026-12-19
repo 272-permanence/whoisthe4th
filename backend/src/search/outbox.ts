@@ -147,3 +147,26 @@ export async function changeStats(): Promise<Record<string, number>> {
     return acc;
   }, {});
 }
+
+/**
+ * 累计同步结果（供状态面板展示）
+ * @description 进程内计数器重启即归零，这里从变更日志取累计值兜底，
+ *              避免面板重启后全部显示 0 造成误解
+ */
+export async function syncTotals(): Promise<{ done: number; failed: number; lastProcessedAt: string | null }> {
+  await ensureChangeLogTable();
+  const rows = await executeReadMaster<RowDataPacket[]>(
+    `SELECT
+        SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END)   AS done_count,
+        SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed_count,
+        MAX(processed_at)                                  AS last_processed
+       FROM search_change_log`
+  );
+  const row = rows[0] ?? {};
+  const last = row.last_processed;
+  return {
+    done: Number(row.done_count ?? 0),
+    failed: Number(row.failed_count ?? 0),
+    lastProcessedAt: last instanceof Date ? last.toISOString() : last ? String(last) : null
+  };
+}

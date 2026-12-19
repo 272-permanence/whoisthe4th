@@ -168,6 +168,22 @@ export function lostFoundToDoc(item: LostFoundItem): Record<string, unknown> & {
   };
 }
 
+/**
+ * 高亮片段净化：只保留后端自己生成的 <em> 标签，其余 HTML 全部转义
+ * @description 前端用 v-html 渲染高亮，若文档里混入 <script> 或 <img onerror>，
+ *              会形成存储型 XSS。这里先整体转义，再把 <em> 还原回来。
+ */
+function sanitizeHighlight(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+    .replace(/&lt;em&gt;/g, '<em>')
+    .replace(/&lt;\/em&gt;/g, '</em>');
+}
+
 /** 把 ES 响应映射为业务结果 */
 function mapHits(hits: EsHit[]): SearchHit[] {
   return hits.map((hit) => ({
@@ -182,12 +198,14 @@ function mapHits(hits: EsHit[]): SearchHit[] {
     popularity: Number(hit._source.popularity ?? 0),
     tags: Array.isArray(hit._source.tags) ? (hit._source.tags as unknown[]).map(String) : [],
     highlight: {
-      title: hit.highlight?.title?.[0],
-      summary: hit.highlight?.summary?.[0],
-      description: hit.highlight?.description?.[0],
-      tags: hit.highlight?.tags,
-      city: hit.highlight?.city?.[0],
+      title: hit.highlight?.title?.[0] ? sanitizeHighlight(hit.highlight.title[0]) : undefined,
+      summary: hit.highlight?.summary?.[0] ? sanitizeHighlight(hit.highlight.summary[0]) : undefined,
+      description: hit.highlight?.description?.[0] ? sanitizeHighlight(hit.highlight.description[0]) : undefined,
+      tags: Array.isArray(hit.highlight?.tags) ? hit.highlight.tags.map((tag) => sanitizeHighlight(String(tag))) : undefined,
+      city: hit.highlight?.city?.[0] ? sanitizeHighlight(hit.highlight.city[0]) : undefined,
       'category.text': hit.highlight?.['category.text']
+        ? hit.highlight['category.text'].map((item) => sanitizeHighlight(String(item)))
+        : undefined
     }
   }));
 }
@@ -426,8 +444,11 @@ export async function smartSearch(params: {
 /** 在文本中标注首个命中的关键词（用于高亮兜底） */
 function markKeyword(text: string | undefined | null, needles: string[]): string | undefined {
   if (!text) return undefined;
+  // 先转义原文，避免文档里的 HTML 被当成标签输出
+  const safeText = sanitizeHighlight(text);
   for (const needle of needles) {
-    if (text.includes(needle)) return text.replace(needle, `<em>${needle}</em>`);
+    const safeNeedle = sanitizeHighlight(needle);
+    if (safeText.includes(safeNeedle)) return safeText.replace(safeNeedle, `<em>${safeNeedle}</em>`);
   }
   return undefined;
 }

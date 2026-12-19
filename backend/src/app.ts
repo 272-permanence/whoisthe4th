@@ -11,15 +11,17 @@
 // 仍走真实 DNS。这里把 c-ares 的 resolve4/resolve6 重写为系统 lookup 实现，
 // 覆盖 nodemailer、阿里云 SDK 等所有使用 c-ares 的模块。
 import nodeDns from 'node:dns';
+/** 本版 @types/node 未导出 ResolveCallback，这里本地声明（addresses 用 unknown 兼容字符串/带 TTL 两种重载） */
+type DnsResolveCallback = (err: NodeJS.ErrnoException | null, addresses: unknown) => void;
 const origResolve4 = nodeDns.resolve4.bind(nodeDns);
 const origResolve6 = nodeDns.resolve6.bind(nodeDns);
 (nodeDns as any).resolve4 = (
   hostname: string,
-  optionsOrCallback?: nodeDns.ResolveOptions | nodeDns.ResolveCallback,
-  callback?: nodeDns.ResolveCallback,
+  optionsOrCallback?: nodeDns.ResolveOptions | DnsResolveCallback,
+  callback?: DnsResolveCallback,
 ) => {
   // 支持 (hostname, callback) 和 (hostname, options, callback) 两种签名
-  const cb: nodeDns.ResolveCallback =
+  const cb: DnsResolveCallback =
     typeof optionsOrCallback === 'function' ? optionsOrCallback : callback!;
   if (typeof optionsOrCallback === 'object') {
     // 有 options，透传给原始 resolve4（如果 c-ares 不通，nodemailer 自己会 fallback 到 dns.lookup）
@@ -33,10 +35,10 @@ const origResolve6 = nodeDns.resolve6.bind(nodeDns);
 };
 (nodeDns as any).resolve6 = (
   hostname: string,
-  optionsOrCallback?: nodeDns.ResolveOptions | nodeDns.ResolveCallback,
-  callback?: nodeDns.ResolveCallback,
+  optionsOrCallback?: nodeDns.ResolveOptions | DnsResolveCallback,
+  callback?: DnsResolveCallback,
 ) => {
-  const cb: nodeDns.ResolveCallback =
+  const cb: DnsResolveCallback =
     typeof optionsOrCallback === 'function' ? optionsOrCallback : callback!;
   if (typeof optionsOrCallback === 'object') {
     return origResolve6(hostname, optionsOrCallback, cb);
@@ -51,7 +53,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import cors from 'cors';
 import multer from 'multer';
 import http from 'node:http';
-import { config } from './config.js';
+import { config, checkSecurityConfig } from './config.js';
 import { ErrorCodeEnum } from './constants/errorCodes.js';
 import { HttpError } from './utils/httpError.js';
 import { createLogger } from './common/logger.js';
@@ -110,11 +112,53 @@ import { logError } from './services/errorLogger.js';
 const log = createLogger('app');
 const app = express();
 
-// ========== CORS：开发期全允许 origin，方便本地/局域网/手机调试 ==========
+// ========== 安全响应头：防 MIME 嗅探、点击劫持、 Referer 泄露 ==========
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Permissions-Policy', 'geolocation=(self), microphone=(self), camera=()');
+  // 本项目 API 只返回 JSON、页面由前端/ Nginx 托管，故不下发 CSP（避免误伤静态资源）
+  next();
+});
+
+/**
+ * 局域网调试来源判定：手机直连电脑 IP 调试时 Origin 是内网地址，不能一律拒绝
+ * 只放行 10.x / 172.16-31.x / 192.168.x / localhost / 127.0.0.1
+ */
+function isPrivateLanOrigin(origin: string): boolean {
+  let host: string;
+  try {
+    host = new URL(origin).hostname;
+  } catch {
+    return false;
+  }
+  return (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host) ||
+    /^192\.168\.\d{1,3}\.\d{1,3}$/.test(host) ||
+    /^172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}$/.test(host)
+  );
+}
+
+// ========== CORS：默认只放行配置来源与局域网调试地址，不再允许任意站点 ==========
 app.use(cors({
-  origin: true, // Reflect request origin，允许任何来源（credentials 必须配 array/true 时回显，这里 origin:true + credentials:true 组合 Express cors 会自动回显请求 origin）
+  origin(origin, callback) {
+    // 无 Origin（同源请求、curl、服务端调用）直接放行
+    if (!origin) {
+      callback(null, true);
+      return;
+    }
+    if (config.cors.allowAll || config.cors.origins.includes(origin) || isPrivateLanOrigin(origin)) {
+      callback(null, true);
+      return;
+    }
+    log.WARN(`CORS 拦截不允许的来源: ${origin}`);
+    callback(new HttpError(403, ErrorCodeEnum.FORBIDDEN, `不允许的跨域来源: ${origin}`));
+  },
   credentials: true,
-  exposedHeaders: ['X-Trace-Id']
+  exposedHeaders: ['X-Trace-Id', 'Retry-After']
 }));
 
 app.use(express.json());
@@ -253,6 +297,18 @@ async function bootstrap(): Promise<void> {
       startJobScheduler();
     } else {
       log.WARN('MySQL 不可用，定时任务未启动');
+    }
+
+    // 启动安全自检：密钥仍是示例值时告警，生产环境直接拒绝启动
+    try {
+      for (const warning of checkSecurityConfig()) {
+        log.WARN(warning);
+      }
+    } catch (error) {
+      // 进程即将退出，异步日志来不及 flush，这里用同步输出
+      // eslint-disable-next-line no-console
+      console.error(`[启动中止] ${error instanceof Error ? error.message : String(error)}`);
+      process.exit(1);
     }
 
     // 创建 HTTP server（Socket.IO 需要挂载在同一个 server 上）

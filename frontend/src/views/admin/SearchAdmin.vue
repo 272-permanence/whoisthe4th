@@ -80,7 +80,7 @@
             <b :class="{ bad: health.sync.pending > 0 }">{{ health.sync.pending }}</b>
           </div>
           <div class="kv">
-            <span class="k">已同步 / 失败</span>
+            <span class="k">累计已同步 / 失败</span>
             <b>{{ health.sync.lastSynced }} / {{ health.sync.lastFailed }}</b>
           </div>
           <div class="kv">
@@ -90,8 +90,11 @@
         </div>
         <p v-if="health.sync.lastError" class="error-bar">{{ health.sync.lastError }}</p>
         <p class="hint">
-          压测索引 {{ health.indices.big }} 共 {{ health.indices.bigCount.toLocaleString() }} 条；灌数进度
-          {{ health.seed.done.toLocaleString() }} / {{ health.seed.total.toLocaleString() }}（{{ health.seed.running ? '进行中' : '空闲' }}）。
+          压测索引 {{ health.indices.big }} 共 {{ health.indices.bigCount.toLocaleString() }} 条；
+          <template v-if="health.seed.total > 0">
+            灌数进度 {{ health.seed.done.toLocaleString() }} / {{ health.seed.total.toLocaleString() }}（{{ health.seed.running ? '进行中' : '已结束' }}）。
+          </template>
+          <template v-else>灌数尚未开始，点上方「灌入千万级测试数据」可启动。</template>
         </p>
       </template>
     </section>

@@ -23,7 +23,7 @@ import {
   ES_SYNC_INTERVAL,
   upsertDoc
 } from './esClient.js';
-import { changeStats, markChanges, pendingCount, takePendingChanges } from './outbox.js';
+import { changeStats, markChanges, pendingCount, syncTotals, takePendingChanges } from './outbox.js';
 import { lostFoundToDoc, poiToDoc, productToDoc, type LostFoundItem } from './searchService.js';
 import { ensureIndices, ensureResultWindow } from './schema.js';
 
@@ -53,7 +53,13 @@ let timer: ReturnType<typeof setInterval> | null = null;
 /** 读取同步状态（Outbox 统计来自 MySQL，异常时降级为 0，避免 /health 500） */
 export async function syncStatus(): Promise<SyncStatus> {
   try {
-    return { ...state, pending: await pendingCount(), stats: await changeStats() };
+    const [pending, stats, totals] = await Promise.all([pendingCount(), changeStats(), syncTotals()]);
+    const status: SyncStatus = { ...state, pending, stats };
+    // 进程重启后内存计数器归零，用变更日志里的累计值兜底，避免面板全是 0
+    if (!status.lastRunAt && totals.lastProcessedAt) status.lastRunAt = totals.lastProcessedAt;
+    if (status.lastSynced === 0) status.lastSynced = totals.done;
+    if (status.lastFailed === 0) status.lastFailed = totals.failed;
+    return status;
   } catch (error) {
     return {
       ...state,

@@ -29,6 +29,10 @@ const DEFAULT_TTS_RATE = '+0%';
 const DEFAULT_TTS_VOLUME = '+0%';
 const DEFAULT_TTS_PITCH = '+0Hz';
 const DEFAULT_TTS_MOCK_SAMPLE_RATE = 24_000;
+/** JWT 示例密钥：值等于它说明没配置过，生产环境必须拒绝启动 */
+const DEFAULT_JWT_SECRET = 'scenic-ai-dev-secret-change-in-production-2026';
+/** JWT 密钥最小字节数，低于该长度签名强度不足 */
+const MIN_JWT_SECRET_BYTES = 32;
 const DEFAULT_DASHSCOPE_MODEL = 'qwen-plus';
 /** DashScope OpenAI 兼容端点（中国区） */
 const DASHSCOPE_BASE_URL = 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions';
@@ -71,6 +75,17 @@ function readInt(name: string, fallback: number): number {
 export const config = {
   port: readInt('PORT', DEFAULT_PORT),
   frontendUrl: readText('FRONTEND_URL', DEFAULT_FRONTEND_URL),
+  /** 跨域来源控制：默认只放行前端地址与额外配置；CORS_ALLOW_ALL=true 仅用于本地排查 */
+  cors: {
+    origins: [
+      readText('FRONTEND_URL', DEFAULT_FRONTEND_URL),
+      ...readText('CORS_ORIGINS', '')
+        .split(',')
+        .map((item) => item.trim())
+        .filter((item) => item.length > 0)
+    ],
+    allowAll: readText('CORS_ALLOW_ALL', 'false') === 'true'
+  },
   /** 单次音频上传的体积上限（字节） */
   uploadMaxBytes: readInt('UPLOAD_MAX_BYTES', DEFAULT_UPLOAD_MAX_BYTES),
 
@@ -180,7 +195,7 @@ export const config = {
 
   // JWT 认证配置（成员C）
   jwt: {
-    secret: readText('JWT_SECRET', 'scenic-ai-dev-secret-change-in-production-2026'),
+    secret: readText('JWT_SECRET', DEFAULT_JWT_SECRET),
     expiresIn: readText('JWT_EXPIRES_IN', '7d')
   },
 
@@ -252,3 +267,28 @@ export const config = {
     }
   }
 } as const;
+
+/**
+ * 启动安全自检：检查密钥类配置是否还停留在示例值
+ * @description 开发环境返回告警（不阻断本地调试）；生产环境（NODE_ENV=production）直接抛错拒绝启动，
+ *              避免带着示例密钥上线导致 token 可被伪造
+ * @returns 需要打印的告警列表
+ */
+export function checkSecurityConfig(): string[] {
+  const warnings: string[] = [];
+  const secret = config.jwt.secret;
+
+  if (!secret) {
+    throw new Error('JWT_SECRET 未配置：请在 backend/.env 中设置至少 32 字节的随机字符串');
+  }
+  if (secret === DEFAULT_JWT_SECRET) {
+    warnings.push('JWT_SECRET 仍是仓库里的示例值，任何人都能伪造 token；生产环境必须替换');
+  }
+  if (Buffer.byteLength(secret, 'utf8') < MIN_JWT_SECRET_BYTES) {
+    warnings.push(`JWT_SECRET 长度不足 ${MIN_JWT_SECRET_BYTES} 字节，签名强度不够`);
+  }
+  if (process.env.NODE_ENV === 'production' && warnings.length > 0) {
+    throw new Error(`生产环境安全自检未通过：${warnings.join('；')}`);
+  }
+  return warnings;
+}
