@@ -293,7 +293,10 @@ router.beforeEach((to, _from, next) => {
 
   // 公开页面（如 /login）
   if (to.meta?.public) {
-    if (userStore.isLoggedIn && to.name === 'login') {
+    // SSO 回调带 ticket 时必须放行，否则旧的登录态会把 /login?ticket=xxx 直接顶回首页，
+    // 票据没机会被消费，页面就一直停在上一个登录用户上
+    const hasSsoTicket = to.name === 'login' && typeof to.query.ticket === 'string' && to.query.ticket !== '';
+    if (userStore.isLoggedIn && to.name === 'login' && !hasSsoTicket) {
       next(userStore.userInfo?.role === 'admin' ? '/admin' : '/');
       return;
     }

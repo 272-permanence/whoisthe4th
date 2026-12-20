@@ -46,6 +46,11 @@ export default defineConfig({
         target: 'http://localhost:8000',
         changeOrigin: true,
       },
+      // SSO 模拟平台：独立 HTML 登录页 + 302 票据回调
+      '/sso-platform': {
+        target: 'http://localhost:8000',
+        changeOrigin: true,
+      },
     },
   },
 
@@ -65,6 +70,10 @@ export default defineConfig({
         changeOrigin: true,
       },
       '/uploads': {
+        target: 'http://localhost:8000',
+        changeOrigin: true,
+      },
+      '/sso-platform': {
         target: 'http://localhost:8000',
         changeOrigin: true,
       },

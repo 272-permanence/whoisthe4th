@@ -397,14 +397,21 @@ export function getSsoConfig(): { mode: 'mock' | 'real'; url: string; clientId: 
 /**
  * 统一认证票据换登录态
  * @param ticket 认证平台回调带回的票据（mock 模式可省略）
+ * @param sid SSO 平台回传的学号，作为稳定用户标识
+ * @param nickname SSO 平台回传的姓名
  */
-export async function loginBySsoTicket(ticket?: string): Promise<LoginOutcome> {
+export async function loginBySsoTicket(
+  ticket?: string,
+  sid?: string,
+  nickname?: string
+): Promise<LoginOutcome> {
   if (config.unified.sso.mode === 'real') {
     // 真实对接点：调用 SSO_ENDPOINT 校验 ticket，换取学号/工号
     return { error: '统一认证平台尚未配置，请在后端接入真实票据校验' };
   }
-  const uid = ticket?.trim() || MOCK_SSO_UID;
-  return loginByExternal('sso', uid, MOCK_SSO_NICKNAME);
+  // 用 SSO 平台回传的学号做稳定标识，避免按 ticket 每次登录都新建一个账号
+  const identity = (sid ?? ticket ?? MOCK_SSO_UID).trim().replace(/^sso_/i, '');
+  return loginByExternal('sso', identity, nickname || MOCK_SSO_NICKNAME);
 }
 
 // ========================== 数字证书登录（mock） ==========================

@@ -143,6 +143,10 @@ function isPrivateLanOrigin(origin: string): boolean {
   );
 }
 
+// ========== SSO 模拟平台：浏览器导航 + 原生表单提交，必须在 CORS 之前挂载 ==========
+// 它是独立 HTML 页面（/sso-platform/login），表单 POST 会被跨域白名单当成非法来源拦掉，故提前挂载
+app.use('/sso-platform', ssoPlatformRouter);
+
 // ========== CORS：默认只放行配置来源与局域网调试地址，不再允许任意站点 ==========
 app.use(cors({
   origin(origin, callback) {
@@ -192,8 +196,7 @@ app.use('/api/v1/kb', kbRouter);
 app.use('/api/v1/auth', authRouter);
 // 统一身份认证 6 通道：captcha / providers / phone / email / wechat / sso / cert
 app.use('/api/v1/auth', unifiedAuthRouter);
-// SSO 模拟平台：独立路由组，返回 HTML 登录页 + ticket 票据（不走 /api 前缀）
-app.use('/sso-platform', ssoPlatformRouter);
+// SSO 模拟平台已在 CORS 之前挂载（见表单导航说明），此处不再重复挂载
 app.use('/api/v1/products', productRouter);
 // 成员A：商品秒杀（后台设置，首页特色商品顶部展示）
 app.use('/api/v1/seckill', seckillRouter);

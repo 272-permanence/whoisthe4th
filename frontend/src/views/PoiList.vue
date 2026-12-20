@@ -253,7 +253,7 @@ onBeforeUnmount(() => {
         <button class="primary-btn" @click="onSearch">搜索</button>
         <ul v-if="suggestions.length" class="suggest-list">
           <li v-for="item in suggestions" :key="item" @mousedown.prevent="pickSuggest(item)">
-            <span class="suggest-icon">🔍</span>{{ item }}
+            {{ item }}
           </li>
         </ul>
       </div>
@@ -380,11 +380,6 @@ onBeforeUnmount(() => {
 
 .suggest-list li:hover {
   background: rgba(82, 111, 97, 0.08);
-}
-
-.suggest-icon {
-  font-size: 12px;
-  opacity: 0.6;
 }
 
 .search-box {

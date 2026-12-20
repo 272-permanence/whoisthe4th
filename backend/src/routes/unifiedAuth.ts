@@ -209,7 +209,7 @@ router.post('/sso/consume', ssoConsumeLimiter, loginFailIpLimiter, wrap(async (r
     throw new HttpError(400, ErrorCodeEnum.INVALID_PARAM, 'ticket 无效或已过期（30 秒内有效 + 一次性消费）');
   }
 
-  const login = await loginBySsoTicket(ticket.trim());
+  const login = await loginBySsoTicket(ticket.trim(), consumed.sid, consumed.nickname);
   if ('error' in login) {
     const key = `sso:${consumed.sid}`;
     recordLoginFail(key, ip);
@@ -233,7 +233,7 @@ router.post('/sso/mock-login', ssoConsumeLimiter, loginFailIpLimiter, wrap(async
   if (ticket) {
     const consumed = consumeTicket(String(ticket).trim());
     if (consumed) {
-      const login = await loginBySsoTicket(String(ticket).trim());
+      const login = await loginBySsoTicket(String(ticket).trim(), consumed.sid, consumed.nickname);
       if (!('error' in login)) {
         recordLoginSuccess(`sso:${consumed.sid}`);
         logLogin(req, consumed.sid, 'success');

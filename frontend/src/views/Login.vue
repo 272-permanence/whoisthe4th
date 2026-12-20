@@ -15,7 +15,7 @@ import {
   pollWechatQrApi,
   mockWechatScanApi,
   mockWechatConfirmApi,
-  ssoMockLoginApi,
+  ssoConsumeApi,
   certLoginApi,
   checkUsernameApi,
   type LoginResult,
@@ -398,16 +398,12 @@ async function handleMockConfirm() {
 
 const ssoLoading = ref(false);
 
-async function handleSsoLogin() {
+function handleSsoLogin() {
+  // 标准 CAS 流程：跳到独立 SSO 平台，认证成功后平台 302 回 /login?ticket=xxx
   errorMsg.value = '';
   ssoLoading.value = true;
-  try {
-    afterLogin(await ssoMockLoginApi());
-  } catch (err: unknown) {
-    errorMsg.value = err instanceof Error ? err.message : '统一认证登录失败';
-  } finally {
-    ssoLoading.value = false;
-  }
+  const service = `${window.location.origin}/login`;
+  window.location.href = `/sso-platform/login?service=${encodeURIComponent(service)}`;
 }
 
 // ========================== 数字证书 ==========================
@@ -499,6 +495,22 @@ function switchMethod(next: LoginMethod) {
 onMounted(async () => {
   loadCaptcha();
   providers.value = await getProvidersApi();
+
+  // SSO 平台 302 回调：/login?ticket=xxx → 消费票据换 JWT
+  const ticket = route.query.ticket;
+  if (typeof ticket === 'string' && ticket) {
+    method.value = 'sso';
+    ssoLoading.value = true;
+    try {
+      afterLogin(await ssoConsumeApi(ticket));
+    } catch (err: unknown) {
+      errorMsg.value = err instanceof Error ? err.message : '统一认证票据无效或已过期';
+      // 清掉地址栏里的 ticket，避免刷新时重复消费
+      router.replace('/login');
+    } finally {
+      ssoLoading.value = false;
+    }
+  }
 });
 
 onUnmounted(() => {
@@ -819,7 +831,7 @@ onUnmounted(() => {
           </div>
 
           <p v-if="errorMsg" class="error-bar form-error">{{ errorMsg }}</p>
-          <p class="hint">演示模式：点击后由本地模拟认证平台返回票据，无需真实学校账号</p>
+          <p class="hint">将跳转至学校统一身份认证平台，使用学号 / 工号与统一密码登录</p>
         </div>
 
         <!-- 5. 数字证书 -->
