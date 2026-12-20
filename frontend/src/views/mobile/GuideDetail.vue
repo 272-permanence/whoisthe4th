@@ -10,7 +10,6 @@ import { useRoute, useRouter } from 'vue-router';
 import { showToast, showLoadingToast, closeToast } from 'vant';
 import { fetchRouteDetail, type RouteDetail, type PoiStep } from '../../api/guide';
 import { trackAutoBind, trackClick } from '../../utils/track';
-import Avatar from '../../components/common/Avatar.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -73,13 +72,8 @@ onMounted(() => { load(); trackAutoBind(); });
 
 <template>
   <div v-if="detail" class="guide-detail">
-    <!-- 数字人导览员（成员A 公用 Avatar） -->
+    <!-- 返回攻略 -->
     <div class="guide-detail__avatar-bar">
-      <Avatar mode="breathing" size="sm" />
-      <div class="guide-detail__avatar-info">
-        <span class="guide-detail__avatar-name">小导 · 数字人</span>
-        <span class="guide-detail__avatar-tip">正在查看路线：{{ detail.name }}</span>
-      </div>
       <button class="back-link" type="button" @click="goBack">‹ 返回攻略</button>
     </div>
 
@@ -151,7 +145,7 @@ onMounted(() => { load(); trackAutoBind(); });
 }
 
 .back-link {
-  margin-left: auto;
+  margin-left: 0;
   flex-shrink: 0;
   padding: 6px 12px;
   border: 1px solid var(--color-border);
@@ -274,33 +268,12 @@ onMounted(() => { load(); trackAutoBind(); });
 
 .no-steps { padding: 16px 0; }
 
-/* 数字人导览员横条 */
+/* 返回栏 */
 .guide-detail__avatar-bar {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 12px 16px;
-  margin: 12px 12px 4px;
-  border-radius: var(--radius-md);
-  background: linear-gradient(135deg, #E9EFEA 0%, #F3F7F4 100%);
-  border: 1px solid #D6E1D9;
-}
-.guide-detail__avatar-bar :deep(.avatar) { flex-shrink: 0; }
-.guide-detail__avatar-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.guide-detail__avatar-name {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--color-primary, #526F61);
-}
-.guide-detail__avatar-tip {
-  font-size: 12px;
-  color: #8AA094;
-  line-height: 1.4;
+  padding: 8px 16px;
+  margin: 8px 12px 0;
 }
 
 /* 底部导航按钮栏 */
@@ -340,7 +313,8 @@ onMounted(() => { load(); trackAutoBind(); });
 
   .guide-detail__avatar-bar {
     grid-area: avatar;
-    margin: 0 0 16px;
+    margin: 0 0 12px;
+    padding: 0;
   }
 
   .route-header {

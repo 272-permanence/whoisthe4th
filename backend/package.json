@@ -10,6 +10,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
+    "test:api": "vitest run --config vitest.api.config.ts",
+    "dev:e2e": "node tests/api/setup/reset-test-db.mjs && node tests/api/setup/run-e2e-server.mjs",
     "job:daily": "tsx src/jobs/run.ts daily",
     "job:realtime": "tsx src/jobs/run.ts realtime",
     "job:hot": "tsx src/jobs/run.ts hot",
@@ -57,6 +59,7 @@
     "@typescript-eslint/parser": "^8.75.0",
     "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^8.57.1",
+    "socket.io-client": "^4.8.4",
     "tsx": "^4.20.5",
     "typescript": "^5.9.2",
     "vitest": "^5.1.2"

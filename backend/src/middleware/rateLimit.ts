@@ -30,6 +30,19 @@ function sendRateLimited(res: Response, message: string, retryAfterSec: number):
 }
 
 /**
+ * 读取阈值，允许通过环境变量放宽（默认值与各限流器写死的值一致）
+ * @description 接口级自动化测试会反复用同一个 IP 注册/登录，不放宽必然撞 429；
+ *              生产环境不设这些变量，行为与原来完全一致。
+ * @param envName 环境变量名
+ * @param fallback 默认阈值
+ */
+function readMax(envName: string, fallback: number): number {
+  const raw = process.env[envName];
+  const parsed = raw === undefined ? NaN : Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+/**
  * 构造 rateLimit 实例的工厂：
  *  - max 超限后返回统一 429 格式
  *  - 自动记录 warn 日志（含 IP + path + 超限阈值）
@@ -73,7 +86,7 @@ function makeLimiter(opts: {
 /** 所有登录通道合计：1 小时内同一 IP 20 次失败后锁 15 分钟 */
 export const loginFailIpLimiter = makeLimiter({
   windowMs: 60 * 60 * 1000,
-  max: 20,
+  max: readMax('RATE_LIMIT_LOGIN_FAIL_MAX', 20),
   message: '登录失败过于频繁，IP 已被临时锁定 15 分钟，请稍后再试',
 });
 
@@ -121,7 +134,7 @@ export const phoneLoginLimiter = makeLimiter({
 /** 密码登录：1 分钟 10 次 */
 export const passwordLoginLimiter = makeLimiter({
   windowMs: 1 * 60 * 1000,
-  max: 10,
+  max: readMax('RATE_LIMIT_PASSWORD_LOGIN_MAX', 10),
   message: '密码登录请求过于频繁，请稍后再试',
   adminBypass: true,
 });
@@ -144,7 +157,7 @@ export const certLoginLimiter = makeLimiter({
 /** 注册：1 小时 5 次（防批量建号） */
 export const registerLimiter = makeLimiter({
   windowMs: 60 * 60 * 1000,
-  max: 5,
+  max: readMax('RATE_LIMIT_REGISTER_MAX', 5),
   message: '注册过于频繁，请稍后再试',
 });
 

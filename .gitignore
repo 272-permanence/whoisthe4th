@@ -55,3 +55,15 @@ docs/西湖导览前端样式.docx
 # IDE 配置与本地运行缓存
 .idea/
 dump.rdb
+
+# 文档生成中间产物（答辩稿构建目录，正文已交付到桌面）
+output/
+
+# LoadRunner 压测工程（含日志与二进制，仅本地保留）
+tests/loadrunner/
+
+# 本机一键启动记录（含本机绝对路径）
+*.miora
+
+# 本地诊断临时截图
+_diag-*.png
