@@ -12,7 +12,9 @@ import {
   takePrefetchedHomeProducts,
   type HomeResponse,
   type HomeProduct,
+  type HomeSeckill,
 } from '../../api/home';
+import { useSeckillCountdown } from '../../composables/useSeckillCountdown';
 import { listPublishedContent, type ContentItem } from '../../api/content';
 
 const router = useRouter();
@@ -26,6 +28,9 @@ const hotPois = ref<HomeResponse['hotPois']>([]);
 const recommendedRoutes = ref<HomeResponse['recommendedRoutes']>([]);
 // 商品推荐：与 /shop 列表同一数据源（/api/v1/home/products），保证两处内容一致
 const hotProducts = ref<HomeProduct[]>([]);
+// 限时秒杀：后台商品管理设置，进行中的活动展示在「特色商品」顶部
+const seckill = ref<HomeSeckill | null>(null);
+const { countdown: seckillCountdown, start: startCountdown } = useSeckillCountdown(seckill);
 const stats = ref<HomeResponse['stats']>({
   totalInteractions: 0,
   todayInteractions: 0,
@@ -46,6 +51,8 @@ async function loadHome() {
         hotPois.value = d.hotPois ?? [];
         recommendedRoutes.value = d.recommendedRoutes ?? [];
         stats.value = d.stats ?? stats.value;
+        seckill.value = d.seckill ?? null;
+        if (seckill.value) startCountdown();
       }),
       takePrefetchedHomeProducts().then((list) => {
         hotProducts.value = list.slice(0, 4);
@@ -128,6 +135,28 @@ function slideStyle(b: HomeResponse['banners'][number]) {
 }
 
 onMounted(loadHome);
+
+/* ============ 限时秒杀（后台设置，展示在「特色商品」顶部） ============ */
+
+/** 商品格子：秒杀商品置顶，保证「首个商品卡」一定带秒杀角标 */
+const displayProducts = computed<HomeProduct[]>(() => {
+  const list = hotProducts.value.slice();
+  const s = seckill.value;
+  if (!s) return list.slice(0, 4);
+  const index = list.findIndex((p) => p.id === s.productId);
+  if (index >= 0) {
+    const [hit] = list.splice(index, 1);
+    return [hit, ...list].slice(0, 4);
+  }
+  const fallback: HomeProduct = {
+    id: s.productId,
+    name: s.productName,
+    price: s.originalPrice,
+    description: s.description ?? null,
+    image_url: s.imageUrl ?? null,
+  };
+  return [fallback, ...list].slice(0, 4);
+});
 </script>
 
 <template>
@@ -243,6 +272,44 @@ onMounted(loadHome);
           全部商品 ›
         </button>
       </header>
+
+      <!-- 限时秒杀：管理员在商品管理后台设置后，置顶展示在特色商品上方 -->
+      <div v-if="!loading && seckill" class="seckill-card" @click="goProduct(seckill.productId)">
+        <div class="seckill-card__head">
+          <span class="seckill-card__tag">限时秒杀</span>
+          <span class="seckill-card__countdown">
+            {{ seckill.state === 'upcoming' ? `${seckillCountdown} 后开抢` : `距结束 ${seckillCountdown}` }}
+          </span>
+        </div>
+        <div class="seckill-card__body">
+          <div class="seckill-card__img">
+            <img
+              v-if="seckill.imageUrl"
+              :src="productImage(seckill.imageUrl)"
+              :alt="seckill.productName"
+              width="200"
+              height="200"
+              loading="lazy"
+              decoding="async"
+            />
+            <span v-else>🎁</span>
+          </div>
+          <div class="seckill-card__info">
+            <div class="seckill-card__name">{{ seckill.productName }}</div>
+            <div class="seckill-card__price">
+              <span class="seckill-card__now">¥{{ seckill.seckillPrice.toFixed(2) }}</span>
+              <span class="seckill-card__origin">¥{{ seckill.originalPrice.toFixed(2) }}</span>
+              <span v-if="seckill.discountText" class="seckill-card__discount">{{ seckill.discountText }}</span>
+            </div>
+            <div class="seckill-card__meta">
+              <span>每人限购 {{ seckill.limitPerUser }} 件</span>
+              <span v-if="seckill.remaining !== null">仅剩 {{ seckill.remaining }} 件</span>
+              <span v-else>名额不限</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <!-- 加载中渲染与终态同尺寸骨架，避免区块高度跳变 -->
       <div v-if="loading" class="product-grid">
         <div v-for="n in 4" :key="`psk-${n}`" class="product-card">
@@ -253,14 +320,15 @@ onMounted(loadHome);
           </div>
         </div>
       </div>
-      <div v-else-if="hotProducts.length" class="product-grid">
+      <div v-else-if="displayProducts.length" class="product-grid">
         <div
-          v-for="p in hotProducts.slice(0, 4)"
+          v-for="p in displayProducts"
           :key="p.id"
           class="product-card"
           @click="goProduct(p.id)"
         >
           <div class="product-img">
+            <span v-if="seckill && p.id === seckill.productId" class="seckill-badge">秒杀</span>
             <img
               v-if="p.image_url"
               :src="productImage(p.image_url)"
@@ -276,7 +344,11 @@ onMounted(loadHome);
           <div class="product-body">
             <div class="product-name">{{ p.name }}</div>
             <div class="product-bottom">
-              <div class="product-price">¥{{ Number(p.price).toFixed(2) }}</div>
+              <div v-if="seckill && p.id === seckill.productId" class="product-price">
+                ¥{{ seckill.seckillPrice.toFixed(2) }}
+                <span class="product-price__origin">¥{{ Number(p.price).toFixed(2) }}</span>
+              </div>
+              <div v-else class="product-price">¥{{ Number(p.price).toFixed(2) }}</div>
               <span v-if="p.like_count" class="product-like">❤️ {{ p.like_count }}</span>
             </div>
           </div>
@@ -695,6 +767,136 @@ onMounted(loadHome);
 .product-like {
   font-size: 11px;
   color: var(--home-text-muted);
+}
+
+/* ============ 限时秒杀（特色商品顶部大卡 + 商品卡角标） ============ */
+.seckill-card {
+  margin-bottom: 12px;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: linear-gradient(135deg, #A8453D 0%, #C96A5E 100%);
+  color: #fff;
+  cursor: pointer;
+}
+
+.seckill-card__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 14px 0;
+}
+
+.seckill-card__tag {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  background: rgba(255, 255, 255, 0.2);
+  padding: 2px 8px;
+  border-radius: 10px;
+}
+
+.seckill-card__countdown {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.seckill-card__body {
+  display: flex;
+  gap: 12px;
+  padding: 10px 14px 14px;
+  align-items: center;
+}
+
+.seckill-card__img {
+  width: 84px;
+  height: 84px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.16);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 32px;
+}
+
+.seckill-card__img img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.seckill-card__info {
+  flex: 1;
+  min-width: 0;
+}
+
+.seckill-card__name {
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.seckill-card__price {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.seckill-card__now {
+  font-size: 19px;
+  font-weight: 700;
+}
+
+.seckill-card__origin {
+  font-size: 12px;
+  text-decoration: line-through;
+  opacity: 0.75;
+}
+
+.seckill-card__discount {
+  font-size: 11px;
+  font-weight: 600;
+  color: #A8453D;
+  background: #fff;
+  border-radius: 8px;
+  padding: 1px 6px;
+}
+
+.seckill-card__meta {
+  display: flex;
+  gap: 10px;
+  margin-top: 6px;
+  font-size: 11px;
+  opacity: 0.9;
+}
+
+.product-img {
+  position: relative;
+}
+
+.seckill-badge {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 1;
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: #A8453D;
+  color: #fff;
+  font-size: 10px;
+  line-height: 16px;
+}
+
+.product-price__origin {
+  margin-left: 2px;
+  font-size: 11px;
+  font-weight: 400;
+  color: #999;
+  text-decoration: line-through;
 }
 
 /* ============ 加载骨架（与终态同尺寸，防止 CLS） ============ */

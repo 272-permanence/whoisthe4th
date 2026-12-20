@@ -29,6 +29,7 @@ import {
   listFavoriteProducts,
   getProductReactionState,
 } from '../services/authDb.js';
+import { getActiveSeckill, getSeckillForProduct } from '../services/seckillStore.js';
 
 const log = createLogger('home');
 const router = Router();
@@ -119,6 +120,12 @@ router.get('/', async (req: Request, res: Response) => {
     // ---- 商品推荐（MySQL product 表，与 /api/v1/products 同一数据源） ----
     const hotProducts = await listHotProducts(6, topCategory);
 
+    // ---- 限时秒杀（后台设置，进行中优先；表不可用或未配置时为 null） ----
+    const seckill = await getActiveSeckill().catch((error) => {
+      log.WARN(`秒杀数据降级: ${error instanceof Error ? error.message : String(error)}`);
+      return null;
+    });
+
     // ---- 运营统计（MySQL，不可用则 0） ----
     const [interactionsStat] = await safeRead<Array<{ total: number }>>(
       `SELECT COUNT(*) AS total FROM interaction_log`,
@@ -145,6 +152,7 @@ router.get('/', async (req: Request, res: Response) => {
         hotPois,
         recommendedRoutes,
         hotProducts,
+        seckill,
         stats: {
           totalInteractions: interactionsStat?.total ?? 0,
           todayInteractions: todayStat?.total ?? 0,
@@ -195,7 +203,9 @@ router.get('/products/:id', async (req: Request, res: Response) => {
     }
     const userId = typeof req.query.userId === 'string' && req.query.userId ? req.query.userId : '';
     const state = userId ? await getProductReactionState(id, userId) : { liked: false, favorited: false };
-    res.json({ code: 0, message: 'ok', data: { ...product, ...state } });
+    // 秒杀进行中时详情页也要按秒杀价展示（与首页/列表同源）
+    const seckill = await getSeckillForProduct(id).catch(() => null);
+    res.json({ code: 0, message: 'ok', data: { ...product, ...state, seckill } });
   } catch (error) {
     log.ERROR(`商品详情查询异常 id=${id}: ${String(error)}`);
     res.status(500).json({ code: 50000, message: '商品详情加载失败' });

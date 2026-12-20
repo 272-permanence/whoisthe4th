@@ -28,6 +28,26 @@ export interface HomeProduct {
   /** 详情接口带 userId 时回显 */
   liked?: boolean;
   favorited?: boolean;
+  /** 该商品生效中的秒杀（详情接口返回，无活动为 null） */
+  seckill?: HomeSeckill | null;
+}
+
+export interface HomeSeckill {
+  id: number;
+  productId: number;
+  productName: string;
+  description?: string | null;
+  imageUrl?: string | null;
+  originalPrice: number;
+  seckillPrice: number;
+  discountText: string;
+  startTime: string;
+  endTime: string;
+  limitPerUser: number;
+  quota: number;
+  sold: number;
+  remaining: number | null;
+  state: 'ongoing' | 'upcoming' | 'ended' | 'disabled';
 }
 
 export interface HomeResponse {
@@ -37,6 +57,8 @@ export interface HomeResponse {
   recommendedRoutes: HomeRoute[];
   stats: HomeStats;
   hotProducts: HomeProduct[];
+  /** 限时秒杀：无生效活动时为 null */
+  seckill?: HomeSeckill | null;
 }
 
 const PREFIX = '/api/v1/home';

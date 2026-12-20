@@ -25,8 +25,21 @@ const product = ref<HomeProduct | null>(null);
 const quantity = ref(1);
 const submitting = ref(false);
 
-const maxQuantity = computed(() => Math.max(Math.min(product.value?.stock ?? 0, 99), 1));
-const totalPrice = computed(() => (Number(product.value?.price ?? 0) * quantity.value).toFixed(2));
+/** 秒杀进行中：单价按秒杀价，数量受每人限购与剩余名额约束（最终以服务端下单结果为准） */
+const seckill = computed(() => product.value?.seckill ?? null);
+const seckillActive = computed(() => seckill.value?.state === 'ongoing');
+const unitPrice = computed(() =>
+  seckillActive.value && seckill.value ? seckill.value.seckillPrice : Number(product.value?.price ?? 0)
+);
+const maxQuantity = computed(() => {
+  let max = Math.min(product.value?.stock ?? 0, 99);
+  if (seckillActive.value && seckill.value) {
+    max = Math.min(max, seckill.value.limitPerUser);
+    if (seckill.value.remaining !== null) max = Math.min(max, seckill.value.remaining);
+  }
+  return Math.max(max, 1);
+});
+const totalPrice = computed(() => (unitPrice.value * quantity.value).toFixed(2));
 
 async function load() {
   showLoadingToast({ message: '加载中...', forbidClick: true, duration: 0 });
@@ -84,11 +97,16 @@ onMounted(load);
         <div class="product-info">
           <div class="product-name">{{ product.name }}</div>
           <div class="product-desc">{{ product.description || '景区特色商品' }}</div>
-          <div class="product-price">¥{{ Number(product.price).toFixed(2) }}</div>
+          <div class="product-price">
+            <span v-if="seckillActive" class="price-seckill">¥{{ unitPrice.toFixed(2) }}</span>
+            <span v-else>¥{{ Number(product.price).toFixed(2) }}</span>
+            <span v-if="seckillActive" class="price-origin">¥{{ Number(product.price).toFixed(2) }}</span>
+            <span v-if="seckillActive && seckill?.discountText" class="price-tag">限时秒杀 {{ seckill.discountText }}</span>
+          </div>
         </div>
       </section>
 
-      <!-- 购买数量 -->
+      <!-- 购买数量（秒杀中受每人限购与剩余名额约束） -->
       <section class="card row-card">
         <span class="row-label">购买数量</span>
         <van-stepper v-model="quantity" :min="1" :max="maxQuantity" integer />
@@ -99,6 +117,10 @@ onMounted(load);
         <div class="summary-row">
           <span>商品金额</span>
           <span>¥{{ totalPrice }}</span>
+        </div>
+        <div v-if="seckillActive" class="summary-row">
+          <span>秒杀优惠</span>
+          <span>-¥{{ ((Number(product.price) - unitPrice) * quantity).toFixed(2) }}</span>
         </div>
         <div class="summary-row summary-row--total">
           <span>应付合计</span>
@@ -205,6 +227,26 @@ onMounted(load);
   font-size: 17px;
   font-weight: 700;
   color: var(--color-danger, #C45F55);
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.price-origin {
+  font-size: 12px;
+  font-weight: 400;
+  color: #999;
+  text-decoration: line-through;
+}
+
+.price-tag {
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: #A8453D;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
 }
 
 .row-card {

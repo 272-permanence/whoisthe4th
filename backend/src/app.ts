@@ -76,6 +76,7 @@ import authRouter from './routes/auth.js';
 import unifiedAuthRouter from './routes/unifiedAuth.js';
 import ssoPlatformRouter from './routes/ssoPlatform.js';
 import productRouter from './routes/product.js';
+import seckillRouter from './routes/seckill.js';
 import contentRouter from './routes/content.js';
 import adminContentRouter from './routes/adminContent.js';
 import userRouter from './routes/user.js';
@@ -194,6 +195,8 @@ app.use('/api/v1/auth', unifiedAuthRouter);
 // SSO 模拟平台：独立路由组，返回 HTML 登录页 + ticket 票据（不走 /api 前缀）
 app.use('/sso-platform', ssoPlatformRouter);
 app.use('/api/v1/products', productRouter);
+// 成员A：商品秒杀（后台设置，首页特色商品顶部展示）
+app.use('/api/v1/seckill', seckillRouter);
 app.use('/api/v1/content', contentRouter);
 app.use('/api/v1/admin/content', adminContentRouter);
 app.use('/api/v1/admin/users', userRouter);

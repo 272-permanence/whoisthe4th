@@ -11,6 +11,7 @@
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { executeReadMaster, executeWrite, getMasterPool } from '../analytics/db.js';
 import { findProductById } from './authDb.js';
+import { addSeckillSold, getSeckillForProduct } from './seckillStore.js';
 import { createLogger } from '../common/logger.js';
 
 const log = createLogger('order-store');
@@ -169,7 +170,32 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
   if (!product || product.status === 0) throw new OrderError('NOT_FOUND', '商品不存在或已下架');
   if (product.stock < input.quantity) throw new OrderError('OUT_OF_STOCK', '库存不足');
 
-  const amount = Math.round(product.price * input.quantity * 100) / 100;
+  // 限时秒杀：活动进行中按秒杀价结算，并校验每人限购与剩余名额（金额永远由服务端决定）
+  let unitPrice = product.price;
+  const seckill = await getSeckillForProduct(product.id);
+  if (seckill && seckill.state === 'ongoing') {
+    unitPrice = seckill.seckillPrice;
+    if (seckill.quota > 0) {
+      const [soldRow] = await executeReadMaster<Array<{ total: number | string | null }>>(
+        `SELECT COALESCE(SUM(quantity), 0) AS total FROM orders
+          WHERE product_id = ? AND status IN ('pending', 'paid') AND created_at >= ?`,
+        [product.id, seckill.startTime]
+      );
+      if (Number(soldRow?.total ?? 0) + input.quantity > seckill.quota) {
+        throw new OrderError('OUT_OF_STOCK', '秒杀名额已抢完');
+      }
+    }
+    const [mineRow] = await executeReadMaster<Array<{ total: number | string | null }>>(
+      `SELECT COALESCE(SUM(quantity), 0) AS total FROM orders
+        WHERE owner_key = ? AND product_id = ? AND status IN ('pending', 'paid') AND created_at >= ?`,
+      [input.ownerKey, product.id, seckill.startTime]
+    );
+    if (Number(mineRow?.total ?? 0) + input.quantity > seckill.limitPerUser) {
+      throw new OrderError('STATUS_CONFLICT', `秒杀商品每人限购 ${seckill.limitPerUser} 件`);
+    }
+  }
+
+  const amount = Math.round(unitPrice * input.quantity * 100) / 100;
   const result = await executeWrite<ResultSetHeader>(
     `INSERT INTO orders (order_no, owner_key, product_id, product_name, product_image, unit_price, quantity, amount, provider)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -179,7 +205,7 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
       product.id,
       product.name,
       product.image_url,
-      product.price,
+      unitPrice,
       input.quantity,
       amount,
       input.provider
@@ -262,6 +288,8 @@ export async function markOrderPaid(orderNo: string, providerOrderId: string | n
     const paid = await queryOrder(orderNo, conn);
     await conn.commit();
     if (!paid) return { ok: false, reason: 'NOT_FOUND' };
+    // 秒杀活动累加「已抢件数」仅用于后台展示，失败不影响支付入账
+    void addSeckillSold(paid.product_id, paid.quantity).catch(() => {});
     return { ok: true, changed: true, order: paid };
   } catch (error) {
     await conn.rollback();

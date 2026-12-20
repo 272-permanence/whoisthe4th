@@ -14,6 +14,8 @@ import {
   toggleProductFavorite,
   type HomeProduct,
 } from '../../api/home';
+import { fetchCurrentSeckill, type Seckill } from '../../api/seckill';
+import { useSeckillCountdown } from '../../composables/useSeckillCountdown';
 import { useUserStore } from '../../stores/user';
 import { matchedFragment, safeHighlight, searchApi, suggestApi, type SearchHit, type SearchResult } from '../../api/search';
 import { trackClick, trackLike, trackFavorite, trackShare, trackDwell } from '../../utils/track';
@@ -152,6 +154,29 @@ function uid() {
   return userStore.userInfo?.id ?? 'anonymous';
 }
 
+/* ============ 限时秒杀（与首页「特色商品」同步展示） ============ */
+
+const seckill = ref<Seckill | null>(null);
+const { countdown: seckillCountdown, start: startSeckillCountdown } = useSeckillCountdown(seckill);
+
+async function loadSeckill() {
+  try {
+    seckill.value = await fetchCurrentSeckill();
+    if (seckill.value) startSeckillCountdown();
+  } catch {
+    // 秒杀接口异常不影响商品列表
+    seckill.value = null;
+  }
+}
+
+/** 该商品是否正在秒杀（卡片上换价 + 角标） */
+function isSeckillProduct(id: number): boolean {
+  return seckill.value?.productId === id;
+}
+
+/** 秒杀价（卡片渲染用；无活动时为 0） */
+const seckillPrice = computed(() => seckill.value?.seckillPrice ?? 0);
+
 async function load() {
   loading.value = true;
   showLoadingToast({ message: '加载中...', forbidClick: true, duration: 0 });
@@ -239,6 +264,7 @@ async function onFavorite(p: HomeProduct) {
 onMounted(() => {
   pageStartAt.value = Date.now();
   load();
+  void loadSeckill();
 });
 
 onBeforeUnmount(() => {
@@ -289,6 +315,41 @@ onBeforeUnmount(() => {
       >{{ c }}</button>
     </div>
 
+    <!-- 限时秒杀：与首页「特色商品」同步，搜索态下隐藏避免干扰检索结果 -->
+    <div v-if="seckill && !searchResult" class="seckill-banner" @click="goDetail(seckill.productId)">
+      <div class="seckill-banner__head">
+        <span class="seckill-banner__tag">限时秒杀</span>
+        <span class="seckill-banner__countdown">
+          {{ seckill.state === 'upcoming' ? `${seckillCountdown} 后开抢` : `距结束 ${seckillCountdown}` }}
+        </span>
+      </div>
+      <div class="seckill-banner__body">
+        <div class="seckill-banner__img">
+          <img
+            v-if="seckill.imageUrl"
+            :src="seckill.imageUrl"
+            :alt="seckill.productName"
+            loading="lazy"
+            decoding="async"
+          />
+          <span v-else>🎁</span>
+        </div>
+        <div class="seckill-banner__info">
+          <div class="seckill-banner__name">{{ seckill.productName }}</div>
+          <div class="seckill-banner__price">
+            <span class="seckill-banner__now">¥{{ seckill.seckillPrice.toFixed(2) }}</span>
+            <span class="seckill-banner__origin">¥{{ seckill.originalPrice.toFixed(2) }}</span>
+            <span v-if="seckill.discountText" class="seckill-banner__discount">{{ seckill.discountText }}</span>
+          </div>
+          <div class="seckill-banner__meta">
+            <span>每人限购 {{ seckill.limitPerUser }} 件</span>
+            <span v-if="seckill.remaining !== null">仅剩 {{ seckill.remaining }} 件</span>
+            <span v-else>名额不限</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- 搜索态提示 -->
     <p v-if="searchLoading" class="search-meta">搜索中…</p>
     <p v-else-if="searchResult" class="search-meta">{{ searchTip }}</p>
@@ -302,6 +363,7 @@ onBeforeUnmount(() => {
         @click="goDetail(row.product.id)"
       >
         <div class="product-card__img">
+          <span v-if="isSeckillProduct(row.product.id)" class="seckill-badge">秒杀</span>
           <img v-if="row.product.image_url" :src="row.product.image_url" :alt="row.product.name" loading="lazy" />
           <div v-else>🎁</div>
         </div>
@@ -322,7 +384,11 @@ onBeforeUnmount(() => {
             v-html="'匹配片段：' + safeHighlight(matchedFragment(row.highlight))"
           ></div>
           <div class="product-card__bottom">
-            <span class="product-card__price">¥{{ Number(row.product.price).toFixed(2) }}</span>
+            <span v-if="isSeckillProduct(row.product.id)" class="product-card__price">
+              ¥{{ seckillPrice.toFixed(2) }}
+              <span class="product-card__price-origin">¥{{ Number(row.product.price).toFixed(2) }}</span>
+            </span>
+            <span v-else class="product-card__price">¥{{ Number(row.product.price).toFixed(2) }}</span>
           </div>
           <!-- 互动按钮区：点赞/收藏已接持久化接口，分享预留 -->
           <div class="product-card__actions" @click.stop>
@@ -532,6 +598,136 @@ onBeforeUnmount(() => {
   font-size: 16px;
   font-weight: 700;
   color: var(--color-danger, #C45F55);
+}
+
+/* ============ 限时秒杀（与首页同步） ============ */
+.seckill-banner {
+  margin-bottom: 12px;
+  border-radius: var(--radius-md, 10px);
+  overflow: hidden;
+  background: linear-gradient(135deg, #A8453D 0%, #C96A5E 100%);
+  color: #fff;
+  cursor: pointer;
+}
+
+.seckill-banner__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 14px 0;
+}
+
+.seckill-banner__tag {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  background: rgba(255, 255, 255, 0.2);
+  padding: 2px 8px;
+  border-radius: 10px;
+}
+
+.seckill-banner__countdown {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.seckill-banner__body {
+  display: flex;
+  gap: 12px;
+  padding: 10px 14px 14px;
+  align-items: center;
+}
+
+.seckill-banner__img {
+  width: 84px;
+  height: 84px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.16);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 32px;
+}
+
+.seckill-banner__img img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.seckill-banner__info {
+  flex: 1;
+  min-width: 0;
+}
+
+.seckill-banner__name {
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.seckill-banner__price {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.seckill-banner__now {
+  font-size: 19px;
+  font-weight: 700;
+}
+
+.seckill-banner__origin {
+  font-size: 12px;
+  text-decoration: line-through;
+  opacity: 0.75;
+}
+
+.seckill-banner__discount {
+  font-size: 11px;
+  font-weight: 600;
+  color: #A8453D;
+  background: #fff;
+  border-radius: 8px;
+  padding: 1px 6px;
+}
+
+.seckill-banner__meta {
+  display: flex;
+  gap: 10px;
+  margin-top: 6px;
+  font-size: 11px;
+  opacity: 0.9;
+}
+
+.product-card__img {
+  position: relative;
+}
+
+.seckill-badge {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 1;
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: #A8453D;
+  color: #fff;
+  font-size: 10px;
+  line-height: 16px;
+}
+
+.product-card__price-origin {
+  margin-left: 4px;
+  font-size: 12px;
+  font-weight: 400;
+  color: #999;
+  text-decoration: line-through;
 }
 .product-card__meta {
   display: flex;
