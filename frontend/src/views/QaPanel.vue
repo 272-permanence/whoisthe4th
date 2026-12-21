@@ -48,7 +48,7 @@ async function sendMessage() {
   try {
     currentController = new AbortController();
 
-    const token = localStorage.getItem('token');
+    const token = localStorage.getItem('whoisthe4th_token') || localStorage.getItem('token');
     const response = await fetch(`${API_BASE}/api/v1/chat/stream`, {
       method: 'POST',
       headers: {

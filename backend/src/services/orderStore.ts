@@ -216,12 +216,14 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
   return created;
 }
 
-/** 我的订单（最近 50 条） */
-export async function listOrdersByOwner(ownerKey: string): Promise<Order[]> {
+/** 我的订单（支持同时查询登录账号与同浏览器游客归属，最近 50 条） */
+export async function listOrdersByOwner(ownerKey: string | string[]): Promise<Order[]> {
   await ensureOrderTable();
+  const keys = Array.from(new Set(Array.isArray(ownerKey) ? ownerKey : [ownerKey]));
+  const placeholders = keys.map(() => '?').join(',');
   const rows = await executeReadMaster<OrderRow[]>(
-    'SELECT * FROM orders WHERE owner_key = ? ORDER BY id DESC LIMIT 50',
-    [ownerKey]
+    `SELECT * FROM orders WHERE owner_key IN (${placeholders}) ORDER BY id DESC LIMIT 50`,
+    keys
   );
   return rows.map(toOrder);
 }

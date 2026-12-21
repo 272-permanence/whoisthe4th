@@ -52,9 +52,9 @@ export interface ApiRequestOptions extends Omit<RequestInit, 'body'> {
   skipAuth?: boolean;
 }
 
-/** 从 localStorage 读取 token（与 api/auth.ts 持久化约定一致） */
+/** 从 localStorage 读取 token（兼容 userStore 与旧版 api/auth 两套存储键） */
 function getToken(): string | null {
-  return localStorage.getItem('token');
+  return localStorage.getItem('whoisthe4th_token') || localStorage.getItem('token');
 }
 
 /** 清 token 并跳转登录页（401 兜底） */

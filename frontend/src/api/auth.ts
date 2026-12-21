@@ -26,7 +26,7 @@ export interface LoginResult {
 }
 
 function getToken(): string | null {
-  return localStorage.getItem('token');
+  return localStorage.getItem('whoisthe4th_token') || localStorage.getItem('token');
 }
 
 /** 图形验证码 */
@@ -169,7 +169,7 @@ export function getCachedUser(): LoginUser | null {
 }
 
 export function getCachedToken(): string | null {
-  return localStorage.getItem('token');
+  return localStorage.getItem('whoisthe4th_token') || localStorage.getItem('token');
 }
 
 // ========================== 统一身份认证 ==========================

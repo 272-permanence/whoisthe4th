@@ -656,26 +656,35 @@ function normalizeUserId(userId: string): string {
 export async function toggleProductReaction(
   productId: number,
   userId: string,
-  action: 'like' | 'favorite'
+  action: 'like' | 'favorite',
+  guestUserId?: string
 ): Promise<{ active: boolean; count: number }> {
   await ensureAuthSchema();
   const column = action === 'like' ? 'like_count' : 'favorite_count';
   const uid = normalizeUserId(userId);
+  // 登录用户额外合并同浏览器的游客记录：已以游客身份点过，登录后再点应是取消而不是重复新增
+  const keys = [uid];
+  if (guestUserId) {
+    const gid = normalizeUserId(guestUserId);
+    if (gid !== 'anonymous' && gid !== uid) keys.push(gid);
+  }
+  const placeholders = keys.map(() => '?').join(',');
   const conn = await getMasterPool().getConnection();
   try {
     await conn.beginTransaction();
     const [existingRows] = await conn.execute<RowDataPacket[]>(
-      'SELECT id FROM product_like WHERE product_id = ? AND user_id = ? AND action = ? LIMIT 1',
-      [productId, uid, action]
+      `SELECT id FROM product_like WHERE product_id = ? AND action = ? AND user_id IN (${placeholders})`,
+      [productId, action, ...keys]
     );
-    const existing = existingRows[0];
 
-    if (existing) {
-      await conn.execute('DELETE FROM product_like WHERE id = ?', [existing.id]);
-      // like_count / favorite_count 是 UNSIGNED，直接减 1 在 0 时会报越界，这里先判零
+    if (existingRows.length > 0) {
+      const ids = existingRows.map((row) => Number(row.id));
+      const idMarks = ids.map(() => '?').join(',');
+      await conn.execute(`DELETE FROM product_like WHERE id IN (${idMarks})`, ids);
+      // like_count / favorite_count 是 UNSIGNED，直接减在 0 时会报越界，这里先判零
       await conn.execute(
-        `UPDATE product SET ${column} = IF(${column} > 0, ${column} - 1, 0) WHERE id = ?`,
-        [productId]
+        `UPDATE product SET ${column} = IF(${column} >= ?, ${column} - ?, 0) WHERE id = ?`,
+        [ids.length, ids.length, productId]
       );
     } else {
       await conn.execute(
@@ -690,7 +699,7 @@ export async function toggleProductReaction(
       [productId]
     );
     await conn.commit();
-    return { active: !existing, count: Number(countRows[0]?.c ?? 0) };
+    return { active: existingRows.length === 0, count: Number(countRows[0]?.c ?? 0) };
   } catch (error) {
     await conn.rollback();
     throw error;
@@ -699,29 +708,34 @@ export async function toggleProductReaction(
   }
 }
 
-/** 某用户收藏的上架商品（按收藏先后倒序，供「我的收藏」页） */
-export async function listFavoriteProducts(userId: string): Promise<Product[]> {
+/** 这些 user_id 列表下收藏的上架商品（去重，按收藏先后倒序，供「我的收藏」页） */
+export async function listFavoriteProducts(userId: string | string[]): Promise<Product[]> {
   await ensureAuthSchema();
+  const ids = Array.from(new Set((Array.isArray(userId) ? userId : [userId]).map(normalizeUserId)));
+  const placeholders = ids.map(() => '?').join(',');
   const rows = await executeReadMaster<ProductRow[]>(
     `SELECT ${PRODUCT_COLUMNS.split(', ').map((col) => `p.${col}`).join(', ')}
        FROM product p
        JOIN product_like pl ON pl.product_id = p.id
-      WHERE pl.user_id = ? AND pl.action = 'favorite' AND p.status = 1
-      ORDER BY pl.id DESC`,
-    [normalizeUserId(userId)]
+      WHERE pl.user_id IN (${placeholders}) AND pl.action = 'favorite' AND p.status = 1
+      GROUP BY p.id
+      ORDER BY MAX(pl.id) DESC`,
+    ids
   );
   return rows.map(toProduct);
 }
 
-/** 某用户对某商品的点赞/收藏状态（详情页回显用） */
+/** 某用户（可含同浏览器游客身份）对某商品的点赞/收藏状态（详情页回显用） */
 export async function getProductReactionState(
   productId: number,
-  userId: string
+  userId: string | string[]
 ): Promise<{ liked: boolean; favorited: boolean }> {
   await ensureAuthSchema();
+  const ids = Array.from(new Set((Array.isArray(userId) ? userId : [userId]).map(normalizeUserId)));
+  const placeholders = ids.map(() => '?').join(',');
   const rows = await executeReadMaster<RowDataPacket[]>(
-    'SELECT action FROM product_like WHERE product_id = ? AND user_id = ?',
-    [productId, normalizeUserId(userId)]
+    `SELECT action FROM product_like WHERE product_id = ? AND user_id IN (${placeholders})`,
+    [productId, ...ids]
   );
   return {
     liked: rows.some((row) => row.action === 'like'),

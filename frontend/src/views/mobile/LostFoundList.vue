@@ -149,9 +149,9 @@ const refreshing = ref(false);
 const queryParams = computed(() => {
   const p: Record<string, unknown> = {
     page: page.value,
-    // 「我的发布」一次性拉足够多条，前端按 user_id 过滤
-    size: mineMode.value ? 100 : pageSize,
+    size: pageSize,
   };
+  if (mineMode.value) p.mine = '1';
   if (activeType.value) p.type = activeType.value;
   if (filters.value.category) p.category = filters.value.category;
   if (filters.value.status) p.status = filters.value.status;
@@ -170,13 +170,18 @@ async function loadList(reset = false) {
     finished.value = false;
   }
 
+  if (mineMode.value && !userStore.isLoggedIn) {
+    total.value = 0;
+    finished.value = true;
+    loading.value = false;
+    if (reset) showToast('请先登录后查看我的发布');
+    return;
+  }
+
   try {
     const res = await getLostFoundList(queryParams.value);
-    const uid = currentUserId();
-    const newItems = mineMode.value
-      ? res.list.filter((it) => !!uid && it.user_id === uid)
-      : res.list;
-    total.value = mineMode.value ? newItems.length : res.pagination.total;
+    const newItems = res.list;
+    total.value = res.pagination.total;
 
     if (reset) {
       list.value = newItems;
@@ -184,7 +189,7 @@ async function loadList(reset = false) {
       list.value.push(...newItems);
     }
 
-    if (mineMode.value || list.value.length >= total.value) {
+    if (list.value.length >= total.value) {
       finished.value = true;
     } else {
       page.value += 1;

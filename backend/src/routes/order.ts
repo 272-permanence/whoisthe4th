@@ -38,6 +38,23 @@ function ownerKey(req: Request): string {
   return `c:${clientId}`;
 }
 
+/** 同浏览器游客归属键（登录后用于兼容登录前下的单） */
+function guestOwnerKey(req: Request): string | null {
+  const clientId = (req.get('x-client-id') ?? '').trim().slice(0, 64);
+  if (!clientId || clientId === 'anonymous') return null;
+  return `c:${clientId}`;
+}
+
+/** 当前请求可访问的归属键：登录账号 + 同浏览器游客订单（登录前下单/收藏在登录后可继续查看） */
+function accessibleOwnerKeys(req: Request): string[] {
+  const keys = [ownerKey(req)];
+  if (req.user) {
+    const guest = guestOwnerKey(req);
+    if (guest) keys.push(guest);
+  }
+  return keys;
+}
+
 /** 订单领域的错误翻译成 HTTP 错误（非 HttpError 原样抛给全局错误处理） */
 function rethrow(err: unknown): never {
   if (err instanceof OrderError) {
@@ -52,7 +69,7 @@ async function mustGetOwnOrder(req: Request): Promise<Order> {
   const order = await findOrderByNo(String(req.params.orderNo));
   if (!order) throw new HttpError(404, ErrorCodeEnum.NOT_FOUND, '订单不存在');
   const isAdmin = req.user?.role === 'admin';
-  if (!isAdmin && order.owner_key !== ownerKey(req)) {
+  if (!isAdmin && !accessibleOwnerKeys(req).includes(order.owner_key)) {
     throw new HttpError(403, ErrorCodeEnum.FORBIDDEN, '无权操作该订单');
   }
   return order;
@@ -78,7 +95,7 @@ router.post('/', wrap(async (req: Request, res: Response) => {
 
 /** 我的订单列表 */
 router.get('/', wrap(async (req: Request, res: Response) => {
-  res.json({ code: 0, message: 'ok', data: await listOrdersByOwner(ownerKey(req)) });
+  res.json({ code: 0, message: 'ok', data: await listOrdersByOwner(accessibleOwnerKeys(req)) });
 }));
 
 /** 订单详情（收银台/结果页查询，以服务端状态为准） */

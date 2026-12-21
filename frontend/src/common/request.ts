@@ -48,7 +48,7 @@ const http: AxiosInstance = axios.create({
 http.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
     const userStore = useUserStore();
-    const token = userStore.token;
+    const token = userStore.token || localStorage.getItem('token') || localStorage.getItem('whoisthe4th_token') || '';
     if (token) {
       config.headers.set('Authorization', `Bearer ${token}`);
     }

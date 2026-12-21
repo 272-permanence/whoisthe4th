@@ -197,9 +197,10 @@ router.get('/products', async (req: Request, res: Response) => {
 
 // ======================== GET /products/favorites 我的收藏（注意必须放在 /products/:id 之前，否则被 :id 吞掉） ========================
 router.get('/products/favorites', async (req: Request, res: Response) => {
-  const userId = typeof req.query.userId === 'string' && req.query.userId ? req.query.userId : 'anonymous';
+  // 已登录用户统一按登录态 uid 读取，同时兼容登录前同浏览器的游客收藏
+  const userIds = reactionKeys(req);
   try {
-    res.json({ code: 0, message: 'ok', data: await listFavoriteProducts(userId) });
+    res.json({ code: 0, message: 'ok', data: await listFavoriteProducts(userIds) });
   } catch (error) {
     log.ERROR(`我的收藏查询异常: ${String(error)}`);
     res.status(500).json({ code: 50000, message: '收藏列表加载失败' });
@@ -219,8 +220,8 @@ router.get('/products/:id', async (req: Request, res: Response) => {
       res.status(404).json({ code: 40400, message: '商品不存在' });
       return;
     }
-    const userId = typeof req.query.userId === 'string' && req.query.userId ? req.query.userId : '';
-    const state = userId ? await getProductReactionState(id, userId) : { liked: false, favorited: false };
+    const userIds = reactionKeys(req);
+    const state = userIds.length > 0 ? await getProductReactionState(id, userIds) : { liked: false, favorited: false };
     // 秒杀进行中时详情页也要按秒杀价展示（与首页/列表同源）
     const seckill = await getSeckillForProduct(id).catch(() => null);
     res.json({ code: 0, message: 'ok', data: { ...product, ...state, seckill } });
@@ -240,6 +241,24 @@ function reactionIdentity(req: Request): string {
   return clientId || 'anonymous';
 }
 
+/** 读取互动身份集合：登录用户为 uid + 同浏览器游客身份；游客按 X-Client-Id / userId 兼容 */
+function reactionKeys(req: Request): string[] {
+  const clientId = (req.get('x-client-id') ?? '').trim().slice(0, 64);
+  if (req.user) {
+    const keys = [String(req.user.uid)];
+    if (clientId && clientId !== 'anonymous') keys.push(clientId);
+    return keys;
+  }
+  if (typeof req.query.userId === 'string' && req.query.userId) return [req.query.userId];
+  return [clientId || 'anonymous'];
+}
+
+/** 登录用户操作时携带的同浏览器游客身份，用于取消登录前的游客互动 */
+function guestReactionId(req: Request): string | undefined {
+  if (!req.user) return undefined;
+  return (req.get('x-client-id') ?? '').trim().slice(0, 64) || undefined;
+}
+
 // ======================== POST /products/:id/like 点赞（MySQL 持久化 + 去重） ========================
 router.post('/products/:id/like', async (req: Request, res: Response) => {
   const id = Number(req.params.id);
@@ -253,7 +272,7 @@ router.post('/products/:id/like', async (req: Request, res: Response) => {
       return;
     }
     const userId = reactionIdentity(req);
-    const { active, count } = await toggleProductReaction(id, userId, 'like');
+    const { active, count } = await toggleProductReaction(id, userId, 'like', guestReactionId(req));
     res.json({
       code: 0,
       message: active ? '点赞成功' : '已取消点赞',
@@ -278,7 +297,7 @@ router.post('/products/:id/favorite', async (req: Request, res: Response) => {
       return;
     }
     const userId = reactionIdentity(req);
-    const { active, count } = await toggleProductReaction(id, userId, 'favorite');
+    const { active, count } = await toggleProductReaction(id, userId, 'favorite', guestReactionId(req));
     res.json({
       code: 0,
       message: active ? '收藏成功' : '已取消收藏',

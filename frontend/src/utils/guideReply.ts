@@ -104,7 +104,7 @@ export async function buildGuideReply(
   return new Promise((resolve, reject) => {
     void (async () => {
       try {
-        const token = localStorage.getItem('token');
+        const token = localStorage.getItem('whoisthe4th_token') || localStorage.getItem('token');
         const response = await fetch(`${API_BASE_URL}/api/v1/chat/stream`, {
           method: 'POST',
           headers: {

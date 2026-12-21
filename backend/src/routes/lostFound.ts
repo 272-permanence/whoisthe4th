@@ -106,9 +106,9 @@ router.post('/', async (req: Request, res: Response) => {
 
 router.get('/', async (req: Request, res: Response) => {
   try {
-    const { type, category, status, keyword, page, size } = req.query as {
+    const { type, category, status, keyword, page, size, mine } = req.query as {
       type?: string; category?: string; status?: string; keyword?: string;
-      page?: string; size?: string;
+      page?: string; size?: string; mine?: string;
     };
 
     const pageNum = Math.max(1, Number(page) || 1);
@@ -134,6 +134,18 @@ router.get('/', async (req: Request, res: Response) => {
       conditions.push('(title LIKE ? OR description LIKE ? OR location LIKE ?)');
       const kw = `%${keyword.trim()}%`;
       params.push(kw, kw, kw);
+    }
+    // 「我的发布」：必须带有效登录态，按 uid 过滤；token 无效返回 401 让前端清态并提示重登
+    if (mine === '1') {
+      if (!req.user) {
+        res.status(401).json({
+          code: ErrorCodeEnum.UNAUTHORIZED,
+          message: '登录已过期，请重新登录后查看我的发布',
+        });
+        return;
+      }
+      conditions.push('user_id = ?');
+      params.push(String(req.user.uid));
     }
 
     const whereSql = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';

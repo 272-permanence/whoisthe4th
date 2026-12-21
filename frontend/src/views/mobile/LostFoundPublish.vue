@@ -10,8 +10,10 @@ import { reactive, ref, onMounted, onBeforeUnmount } from 'vue';
 import { useRouter } from 'vue-router';
 import { showToast, showLoadingToast, closeToast } from 'vant';
 import { createLostFound, type LostFoundCreateInput } from '../../api';
+import { useUserStore } from '../../stores/user';
 
 const router = useRouter();
+const userStore = useUserStore();
 
 /** 有历史才后退，否则回失物招领列表 */
 function goBack(): void {
@@ -30,17 +32,9 @@ const form = reactive<LostFoundCreateInput>({
   image_url: '',
 });
 
-/** 当前登录用户标识，写入 user_id 供「我的发布」过滤 */
+/** 当前登录用户标识（真实归属以服务端登录态为准，这里仅随表单兼容传递） */
 function currentUserId(): string {
-  try {
-    const raw = localStorage.getItem('user');
-    if (!raw) return '';
-    const u = JSON.parse(raw) as { id?: number | string; username?: string };
-    const id = u?.id;
-    return id !== null && id !== undefined ? String(id) : (u?.username ?? '');
-  } catch {
-    return '';
-  }
+  return userStore.userInfo?.id ?? '';
 }
 
 const categoryPickerColumns = [
@@ -68,7 +62,14 @@ function closeCategoryOnOutside(e: MouseEvent) {
   if (!(e.target as HTMLElement).closest('.category-field')) showCategoryMenu.value = false;
 }
 
-onMounted(() => document.addEventListener('click', closeCategoryOnOutside));
+onMounted(() => {
+  document.addEventListener('click', closeCategoryOnOutside);
+  // 发布记录归属登录用户，未登录时先去登录，避免产生无主的匿名记录
+  if (!userStore.isLoggedIn) {
+    showToast('请先登录后发布');
+    router.replace({ path: '/login', query: { redirect: '/lost-found/publish' } });
+  }
+});
 onBeforeUnmount(() => document.removeEventListener('click', closeCategoryOnOutside));
 
 const categoryLabel = () =>

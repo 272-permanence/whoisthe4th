@@ -112,16 +112,33 @@ export function takePrefetchedHomeProducts(): Promise<HomeProduct[]> {
   return p ?? fetchHomeProducts();
 }
 
-/** 商品详情（带 userId 时回显点赞/收藏状态） */
-export function fetchHomeProductDetail(id: number, userId?: string | number): Promise<HomeProduct> {
-  const qs = userId !== undefined ? `?userId=${encodeURIComponent(String(userId))}` : '';
-  return apiFetch<HomeProduct>(`${PREFIX}/products/${id}${qs}`, { apiPrefix: '' });
+/** 同浏览器游客身份，用于登录前互动在登录后仍可继承/取消（与订单口径共用 pay_client_id） */
+const CLIENT_ID_KEY = 'pay_client_id';
+function clientId(): string {
+  let id = localStorage.getItem(CLIENT_ID_KEY);
+  if (!id) {
+    id = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+    localStorage.setItem(CLIENT_ID_KEY, id);
+  }
+  return id;
+}
+function clientHeaders(): Record<string, string> {
+  return { 'X-Client-Id': clientId() };
 }
 
-/** 我的收藏（按用户，返回收藏的上架商品） */
+/** 商品详情（带 userId 时回显点赞/收藏状态；登录后服务端按 uid 合并游客身份） */
+export function fetchHomeProductDetail(id: number, userId?: string | number): Promise<HomeProduct> {
+  const qs = userId !== undefined ? `?userId=${encodeURIComponent(String(userId))}` : '';
+  return apiFetch<HomeProduct>(`${PREFIX}/products/${id}${qs}`, { apiPrefix: '', headers: clientHeaders() });
+}
+
+/** 我的收藏（返回收藏的上架商品，登录后自动包含登录前同浏览器的游客收藏） */
 export function fetchFavoriteProducts(userId: string | number = 'anonymous'): Promise<HomeProduct[]> {
   return apiFetch<HomeProduct[]>(`${PREFIX}/products/favorites?userId=${encodeURIComponent(String(userId))}`, {
     apiPrefix: '',
+    headers: clientHeaders(),
   });
 }
 
@@ -130,7 +147,7 @@ export async function toggleProductLike(id: number, userId = 'anonymous'): Promi
   return apiFetch<{ liked: boolean; likeCount: number }>(`${PREFIX}/products/${id}/like`, {
     apiPrefix: '',
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...clientHeaders() },
     body: JSON.stringify({ userId }),
   });
 }
@@ -140,7 +157,7 @@ export async function toggleProductFavorite(id: number, userId = 'anonymous'): P
   return apiFetch<{ favorited: boolean; favoriteCount: number }>(`${PREFIX}/products/${id}/favorite`, {
     apiPrefix: '',
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...clientHeaders() },
     body: JSON.stringify({ userId }),
   });
 }

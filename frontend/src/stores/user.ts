@@ -44,31 +44,41 @@ function readStoredUser(): UserInfo | null {
 }
 
 export const useUserStore = defineStore('user', () => {
-  // 从 localStorage 恢复登录态
-  const token = ref<string>(localStorage.getItem(TOKEN_KEY) || localStorage.getItem('token') || '');
+  // 从 localStorage 恢复登录态；过滤历史遗留的 mock token，避免出现「假登录」导致写接口按匿名落库
+  const rawToken = localStorage.getItem(TOKEN_KEY) || localStorage.getItem('token') || '';
+  const token = ref<string>(rawToken.startsWith('mock-token-') ? '' : rawToken);
   const userInfo = ref<UserInfo | null>(readStoredUser());
 
-  const isLoggedIn = computed(() => !!token.value);
+  const isLoggedIn = computed(() => !!token.value && !token.value.startsWith('mock-token-'));
   const isAdmin = computed(() => userInfo.value?.role === 'admin' || userInfo.value?.role === 'operator');
 
-  /** 设置 token（登录成功后调用） */
+  /** 设置 token（登录成功后调用，同时写入两套存储键保持全站口径一致） */
   function setToken(t: string) {
     token.value = t;
     localStorage.setItem(TOKEN_KEY, t);
+    localStorage.setItem('token', t);
   }
 
   /** 设置用户信息 */
   function setUserInfo(info: UserInfo) {
     userInfo.value = info;
     localStorage.setItem(USER_KEY, JSON.stringify(info));
+    localStorage.setItem('user', JSON.stringify({
+      id: info.id,
+      username: info.username,
+      nickname: info.displayName,
+      role: info.role,
+    }));
   }
 
-  /** 清除登录态 */
+  /** 清除登录态（两套存储键全部清理，避免退出后残留旧 token 顶替新登录） */
   function clearToken() {
     token.value = '';
     userInfo.value = null;
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
   }
 
   /**
