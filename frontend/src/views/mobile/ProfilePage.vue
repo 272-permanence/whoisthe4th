@@ -254,7 +254,7 @@ async function doLogout() {
     <p class="page-footer">景区导览 AI · 第八组 · v1.0</p>
 
     <!-- 修改密码弹层 -->
-    <van-popup v-model:show="pwdVisible" position="bottom" round closeable class="pwd-popup">
+    <van-popup v-model:show="pwdVisible" position="center" round closeable class="pwd-popup">
       <div class="pwd-panel">
         <h2 class="pwd-title">修改密码</h2>
         <p class="pwd-sub">修改成功后需要用新密码重新登录</p>
@@ -461,12 +461,16 @@ async function doLogout() {
   margin-top: 28px;
 }
 
-/* ============ 修改密码弹层 ============ */
+/* ============ 修改密码弹层（屏幕居中卡片） ============ */
 .pwd-popup {
+  /* 桌面固定 440px 卡片，窄屏左右各留 16px，不贴边 */
+  width: min(440px, calc(100vw - 32px));
   max-height: 82vh;
+  border-radius: 16px;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.24);
 }
 .pwd-panel {
-  padding: 22px 0 26px;
+  padding: 26px 0 26px;
 }
 .pwd-title {
   font-family: var(--font-serif);
