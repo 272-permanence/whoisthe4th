@@ -29,7 +29,7 @@ import {
   listFavoriteProducts,
   getProductReactionState,
 } from '../services/authDb.js';
-import { getActiveSeckill, getSeckillForProduct } from '../services/seckillStore.js';
+import { listActiveSeckills, getSeckillForProduct } from '../services/seckillStore.js';
 
 const log = createLogger('home');
 const router = Router();
@@ -120,11 +120,29 @@ router.get('/', async (req: Request, res: Response) => {
     // ---- 商品推荐（MySQL product 表，与 /api/v1/products 同一数据源） ----
     const hotProducts = await listHotProducts(6, topCategory);
 
-    // ---- 限时秒杀（后台设置，进行中优先；表不可用或未配置时为 null） ----
-    const seckill = await getActiveSeckill().catch((error) => {
+    // ---- 限时秒杀（后台设置，可有多场；表不可用或未配置时为空数组） ----
+    const seckills = await listActiveSeckills().catch((error) => {
       log.WARN(`秒杀数据降级: ${error instanceof Error ? error.message : String(error)}`);
-      return null;
+      return [];
     });
+
+    // 秒杀商品统一置顶：即使不在热门推荐里也补到前面，保证首页格子能看到全部秒杀商品
+    type HotProduct = Awaited<ReturnType<typeof listHotProducts>>[number];
+    const seckillIds = new Set(seckills.map((s) => s.productId));
+    const seckillFirst = seckills.map(
+      (s) =>
+        ({
+          id: s.productId,
+          name: s.productName,
+          price: s.originalPrice,
+          description: s.description ?? '',
+          image_url: s.imageUrl ?? ''
+        }) as unknown as HotProduct
+    );
+    const hotProductsWithSeckill = [
+      ...seckillFirst,
+      ...hotProducts.filter((p) => !seckillIds.has(p.id))
+    ].slice(0, 8);
 
     // ---- 运营统计（MySQL，不可用则 0） ----
     const [interactionsStat] = await safeRead<Array<{ total: number }>>(
@@ -151,8 +169,8 @@ router.get('/', async (req: Request, res: Response) => {
         quickEntries,
         hotPois,
         recommendedRoutes,
-        hotProducts,
-        seckill,
+        hotProducts: hotProductsWithSeckill,
+        seckills,
         stats: {
           totalInteractions: interactionsStat?.total ?? 0,
           todayInteractions: todayStat?.total ?? 0,

@@ -57,8 +57,8 @@ export interface HomeResponse {
   recommendedRoutes: HomeRoute[];
   stats: HomeStats;
   hotProducts: HomeProduct[];
-  /** 限时秒杀：无生效活动时为 null */
-  seckill?: HomeSeckill | null;
+  /** 全部生效中的秒杀（可多场）：秒杀商品统一置顶在 hotProducts 最前面 */
+  seckills?: HomeSeckill[];
 }
 
 const PREFIX = '/api/v1/home';

@@ -37,9 +37,9 @@ export interface SeckillInput {
   quota: number;
 }
 
-/** 公开：当前展示中的秒杀（无活动返回 null） */
-export function fetchCurrentSeckill(): Promise<Seckill | null> {
-  return apiFetch<Seckill | null>(PREFIX, { apiPrefix: '' });
+/** 公开：当前全部生效中的秒杀（无活动返回空数组） */
+export function fetchActiveSeckills(): Promise<Seckill[]> {
+  return apiFetch<Seckill[]>(PREFIX, { apiPrefix: '' });
 }
 
 /** 后台：全部秒杀活动 */

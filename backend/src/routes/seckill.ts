@@ -18,7 +18,7 @@ import {
   createSeckill,
   deleteSeckill,
   findSeckillById,
-  getActiveSeckill,
+  listActiveSeckills,
   listSeckills,
   updateSeckill,
   type SeckillInput
@@ -57,10 +57,10 @@ async function checkPrice(productId: number, seckillPrice: number): Promise<stri
   return null;
 }
 
-/** 公开：当前展示中的秒杀 */
+/** 公开：当前全部生效中的秒杀（首页/列表页置顶展示） */
 router.get('/', async (_req: Request, res: Response) => {
   try {
-    res.json({ code: 0, message: 'ok', data: await getActiveSeckill() });
+    res.json({ code: 0, message: 'ok', data: await listActiveSeckills() });
   } catch (error) {
     log.ERROR(`秒杀查询异常: ${String(error)}`);
     res.status(500).json({ code: ErrorCodeEnum.INTERNAL_ERROR, message: '秒杀信息加载失败' });

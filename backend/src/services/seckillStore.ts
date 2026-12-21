@@ -168,8 +168,8 @@ export async function findSeckillById(id: number): Promise<SeckillView | null> {
   return rows.length > 0 ? toSeckillView(rows[0]) : null;
 }
 
-/** 前台：当前要展示的活动——优先进行中，其次最近一场未开始的活动 */
-export async function getActiveSeckill(): Promise<SeckillView | null> {
+/** 前台：全部生效中的活动——进行中排在前，其次最近的未开始活动；多个活动全部返回 */
+export async function listActiveSeckills(): Promise<SeckillView[]> {
   await ensureSeckillTable();
   const rows = await executeReadMaster<SeckillRow[]>(
     `${SECKILL_SELECT}
@@ -178,12 +178,11 @@ export async function getActiveSeckill(): Promise<SeckillView | null> {
         AND (s.quota = 0 OR s.sold < s.quota)
       ORDER BY CASE WHEN s.start_time <= NOW() THEN 0 ELSE 1 END,
                CASE WHEN s.start_time <= NOW() THEN s.end_time END ASC,
-               s.start_time ASC
-      LIMIT 1`
+               s.start_time ASC`
   );
-  if (rows.length === 0) return null;
-  const view = toSeckillView(rows[0]);
-  return view.state === 'ended' || view.state === 'disabled' ? null : view;
+  return rows
+    .map(toSeckillView)
+    .filter((view) => view.state === 'ongoing' || view.state === 'upcoming');
 }
 
 /** 前台：指定商品当前生效的秒杀（详情页 / 下单按秒杀价结算用） */

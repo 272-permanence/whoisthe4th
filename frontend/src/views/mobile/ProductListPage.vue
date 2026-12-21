@@ -14,8 +14,8 @@ import {
   toggleProductFavorite,
   type HomeProduct,
 } from '../../api/home';
-import { fetchCurrentSeckill, type Seckill } from '../../api/seckill';
-import { useSeckillCountdown } from '../../composables/useSeckillCountdown';
+import { fetchActiveSeckills, type Seckill } from '../../api/seckill';
+import { useSeckillTicker, formatSeckillCountdown } from '../../composables/useSeckillCountdown';
 import { useUserStore } from '../../stores/user';
 import { matchedFragment, safeHighlight, searchApi, suggestApi, type SearchHit, type SearchResult } from '../../api/search';
 import { trackClick, trackLike, trackFavorite, trackShare, trackDwell } from '../../utils/track';
@@ -41,6 +41,8 @@ const pageStartAt = ref(Date.now());
 const keyword = ref('');
 /** 智能检索结果（null 表示非搜索态，列表仍走 /home/products 原接口） */
 const searchResult = ref<SearchResult | null>(null);
+/** 全部生效中的秒杀（可多场），用于置顶、角标与换价 */
+const seckills = ref<Seckill[]>([]);
 /** 搜索态按 id 匹配卡片用的基础数据 */
 const searchBase = ref<HomeProduct[]>([]);
 const searchLoading = ref(false);
@@ -51,10 +53,20 @@ interface ProductRow {
   highlight: SearchHit['highlight'] | null;
 }
 
-/** 搜索态按 ES 顺序匹配已加载商品；非搜索态用原列表 */
+/** 搜索态按 ES 顺序匹配已加载商品；非搜索态把所有秒杀商品按活动顺序置顶 */
 const displayRows = computed<ProductRow[]>(() => {
   const result = searchResult.value;
-  if (!result) return list.value.map((product) => ({ product, highlight: null }));
+  if (!result) {
+    const all: ProductRow[] = list.value.map((product) => ({ product, highlight: null }));
+    const active = seckills.value;
+    if (active.length === 0) return all;
+    const byId = new Map(all.map((row) => [row.product.id, row]));
+    const pinned = active
+      .map((s) => byId.get(s.productId))
+      .filter((row): row is ProductRow => !!row);
+    const pinnedIds = new Set(pinned.map((row) => row.product.id));
+    return [...pinned, ...all.filter((row) => !pinnedIds.has(row.product.id))];
+  }
   const map = new Map(searchBase.value.map((product) => [product.id, product]));
   const rows: ProductRow[] = [];
   result.hits.forEach((hit) => {
@@ -162,26 +174,31 @@ function uid() {
 
 /* ============ 限时秒杀（与首页「特色商品」同步展示） ============ */
 
-const seckill = ref<Seckill | null>(null);
-const { countdown: seckillCountdown, start: startSeckillCountdown } = useSeckillCountdown(seckill);
-
-async function loadSeckill() {
-  try {
-    seckill.value = await fetchCurrentSeckill();
-    if (seckill.value) startSeckillCountdown();
-  } catch {
-    // 秒杀接口异常不影响商品列表
-    seckill.value = null;
-  }
-}
+const { now: seckillNow, start: startSeckillTicker } = useSeckillTicker();
+const seckillMap = computed(() => new Map(seckills.value.map((s) => [s.productId, s])));
 
 /** 该商品是否正在秒杀（卡片上换价 + 角标） */
-function isSeckillProduct(id: number): boolean {
-  return seckill.value?.productId === id;
+function seckillOf(productId: number): Seckill | undefined {
+  return seckillMap.value.get(productId);
 }
 
-/** 秒杀价（卡片渲染用；无活动时为 0） */
-const seckillPrice = computed(() => seckill.value?.seckillPrice ?? 0);
+function seckillPriceOf(productId: number): number {
+  return seckillMap.value.get(productId)?.seckillPrice ?? 0;
+}
+
+function countdownOf(s: Seckill): string {
+  return formatSeckillCountdown(s, seckillNow.value);
+}
+
+async function loadSeckills() {
+  try {
+    seckills.value = await fetchActiveSeckills();
+    if (seckills.value.length > 0) startSeckillTicker();
+  } catch {
+    // 秒杀接口异常不影响商品列表
+    seckills.value = [];
+  }
+}
 
 async function load() {
   loading.value = true;
@@ -270,7 +287,7 @@ async function onFavorite(p: HomeProduct) {
 onMounted(() => {
   pageStartAt.value = Date.now();
   load();
-  void loadSeckill();
+  void loadSeckills();
 });
 
 onBeforeUnmount(() => {
@@ -323,39 +340,50 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- 限时秒杀：与首页「特色商品」同步，搜索态下隐藏避免干扰检索结果 -->
-    <div v-if="seckill && !searchResult" class="seckill-banner" @click="goDetail(seckill.productId)">
-      <div class="seckill-banner__head">
-        <span class="seckill-banner__tag">限时秒杀</span>
-        <span class="seckill-banner__countdown">
-          {{ seckill.state === 'upcoming' ? `${seckillCountdown} 后开抢` : `距结束 ${seckillCountdown}` }}
-        </span>
-      </div>
-      <div class="seckill-banner__body">
-        <div class="seckill-banner__img">
-          <img
-            v-if="seckill.imageUrl"
-            :src="seckill.imageUrl"
-            :alt="seckill.productName"
-            loading="lazy"
-            decoding="async"
-          />
-          <span v-else>🎁</span>
-        </div>
-        <div class="seckill-banner__info">
-          <div class="seckill-banner__name">{{ seckill.productName }}</div>
-          <div class="seckill-banner__price">
-            <span class="seckill-banner__now">¥{{ seckill.seckillPrice.toFixed(2) }}</span>
-            <span class="seckill-banner__origin">¥{{ seckill.originalPrice.toFixed(2) }}</span>
-            <span v-if="seckill.discountText" class="seckill-banner__discount">{{ seckill.discountText }}</span>
+    <!-- 多场秒杀在一条内轮播，商品网格里秒杀商品统一置顶 -->
+    <van-swipe
+      v-if="!searchResult && seckills.length"
+      class="seckill-swipe"
+      :autoplay="seckills.length > 1 ? 4000 : 0"
+      :show-indicators="seckills.length > 1"
+      indicator-color="#fff"
+    >
+      <van-swipe-item v-for="s in seckills" :key="`sk-${s.id}`">
+        <div class="seckill-banner" @click="goDetail(s.productId)">
+          <div class="seckill-banner__head">
+            <span class="seckill-banner__tag">限时秒杀</span>
+            <span class="seckill-banner__countdown">
+              {{ s.state === 'upcoming' ? `${countdownOf(s)} 后开抢` : `距结束 ${countdownOf(s)}` }}
+            </span>
           </div>
-          <div class="seckill-banner__meta">
-            <span>每人限购 {{ seckill.limitPerUser }} 件</span>
-            <span v-if="seckill.remaining !== null">仅剩 {{ seckill.remaining }} 件</span>
-            <span v-else>名额不限</span>
+          <div class="seckill-banner__body">
+            <div class="seckill-banner__img">
+              <img
+                v-if="s.imageUrl"
+                :src="s.imageUrl"
+                :alt="s.productName"
+                loading="lazy"
+                decoding="async"
+              />
+              <span v-else>🎁</span>
+            </div>
+            <div class="seckill-banner__info">
+              <div class="seckill-banner__name">{{ s.productName }}</div>
+              <div class="seckill-banner__price">
+                <span class="seckill-banner__now">¥{{ s.seckillPrice.toFixed(2) }}</span>
+                <span class="seckill-banner__origin">¥{{ s.originalPrice.toFixed(2) }}</span>
+                <span v-if="s.discountText" class="seckill-banner__discount">{{ s.discountText }}</span>
+              </div>
+              <div class="seckill-banner__meta">
+                <span>每人限购 {{ s.limitPerUser }} 件</span>
+                <span v-if="s.remaining !== null">仅剩 {{ s.remaining }} 件</span>
+                <span v-else>名额不限</span>
+              </div>
+            </div>
           </div>
         </div>
-      </div>
-    </div>
+      </van-swipe-item>
+    </van-swipe>
 
     <!-- 搜索态提示 -->
     <p v-if="searchLoading" class="search-meta">搜索中…</p>
@@ -370,7 +398,7 @@ onBeforeUnmount(() => {
         @click="goDetail(row.product.id)"
       >
         <div class="product-card__img">
-          <span v-if="isSeckillProduct(row.product.id)" class="seckill-badge">秒杀</span>
+          <span v-if="seckillOf(row.product.id)" class="seckill-badge">秒杀</span>
           <img v-if="row.product.image_url" :src="row.product.image_url" :alt="row.product.name" loading="lazy" />
           <div v-else>🎁</div>
         </div>
@@ -391,8 +419,8 @@ onBeforeUnmount(() => {
             v-html="'匹配片段：' + safeHighlight(matchedFragment(row.highlight))"
           ></div>
           <div class="product-card__bottom">
-            <span v-if="isSeckillProduct(row.product.id)" class="product-card__price">
-              ¥{{ seckillPrice.toFixed(2) }}
+            <span v-if="seckillOf(row.product.id)" class="product-card__price">
+              ¥{{ seckillPriceOf(row.product.id).toFixed(2) }}
               <span class="product-card__price-origin">¥{{ Number(row.product.price).toFixed(2) }}</span>
             </span>
             <span v-else class="product-card__price">¥{{ Number(row.product.price).toFixed(2) }}</span>
@@ -609,12 +637,19 @@ onBeforeUnmount(() => {
 
 /* ============ 限时秒杀（与首页同步） ============ */
 .seckill-banner {
-  margin-bottom: 12px;
+  margin-bottom: 0;
   border-radius: var(--radius-md, 10px);
   overflow: hidden;
   background: linear-gradient(135deg, #A8453D 0%, #C96A5E 100%);
   color: #fff;
   cursor: pointer;
+}
+
+/* 多场秒杀轮播容器：整体一行，切换活动而不堆叠 */
+.seckill-swipe {
+  margin-bottom: 12px;
+  border-radius: var(--radius-md, 10px);
+  overflow: hidden;
 }
 
 .seckill-banner__head {

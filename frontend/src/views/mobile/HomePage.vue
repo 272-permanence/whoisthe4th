@@ -14,7 +14,7 @@ import {
   type HomeProduct,
   type HomeSeckill,
 } from '../../api/home';
-import { useSeckillCountdown } from '../../composables/useSeckillCountdown';
+import { useSeckillTicker, formatSeckillCountdown } from '../../composables/useSeckillCountdown';
 import { listPublishedContent, type ContentItem } from '../../api/content';
 
 const router = useRouter();
@@ -29,8 +29,22 @@ const recommendedRoutes = ref<HomeResponse['recommendedRoutes']>([]);
 // 商品推荐：与 /shop 列表同一数据源（/api/v1/home/products），保证两处内容一致
 const hotProducts = ref<HomeProduct[]>([]);
 // 限时秒杀：后台商品管理设置，进行中的活动展示在「特色商品」顶部
-const seckill = ref<HomeSeckill | null>(null);
-const { countdown: seckillCountdown, start: startCountdown } = useSeckillCountdown(seckill);
+const seckills = ref<HomeSeckill[]>([]);
+const { now: seckillNow, start: startSeckillTicker } = useSeckillTicker();
+/** 商品 id → 该商品的秒杀（卡片角标与换价用） */
+const seckillMap = computed(() => new Map(seckills.value.map((s) => [s.productId, s])));
+
+function seckillOf(productId: number): HomeSeckill | undefined {
+  return seckillMap.value.get(productId);
+}
+
+function seckillPriceOf(productId: number): number {
+  return seckillMap.value.get(productId)?.seckillPrice ?? 0;
+}
+
+function countdownOf(s: HomeSeckill): string {
+  return formatSeckillCountdown(s, seckillNow.value);
+}
 const stats = ref<HomeResponse['stats']>({
   totalInteractions: 0,
   todayInteractions: 0,
@@ -51,8 +65,8 @@ async function loadHome() {
         hotPois.value = d.hotPois ?? [];
         recommendedRoutes.value = d.recommendedRoutes ?? [];
         stats.value = d.stats ?? stats.value;
-        seckill.value = d.seckill ?? null;
-        if (seckill.value) startCountdown();
+        seckills.value = d.seckills ?? [];
+        if (seckills.value.length > 0) startSeckillTicker();
       }),
       takePrefetchedHomeProducts().then((list) => {
         hotProducts.value = list.slice(0, 4);
@@ -138,24 +152,27 @@ onMounted(loadHome);
 
 /* ============ 限时秒杀（后台设置，展示在「特色商品」顶部） ============ */
 
-/** 商品格子：秒杀商品置顶，保证「首个商品卡」一定带秒杀角标 */
+/** 商品格子：所有秒杀商品按活动顺序置顶，其余商品顺延补齐 */
 const displayProducts = computed<HomeProduct[]>(() => {
   const list = hotProducts.value.slice();
-  const s = seckill.value;
-  if (!s) return list.slice(0, 4);
-  const index = list.findIndex((p) => p.id === s.productId);
-  if (index >= 0) {
-    const [hit] = list.splice(index, 1);
-    return [hit, ...list].slice(0, 4);
-  }
-  const fallback: HomeProduct = {
-    id: s.productId,
-    name: s.productName,
-    price: s.originalPrice,
-    description: s.description ?? null,
-    image_url: s.imageUrl ?? null,
-  };
-  return [fallback, ...list].slice(0, 4);
+  const active = seckills.value;
+  if (active.length === 0) return list.slice(0, 4);
+  const seckillIds = new Set(active.map((s) => s.productId));
+  const first = active.map((s) => {
+    const hit = list.find((p) => p.id === s.productId);
+    if (hit) return hit;
+    const fallback: HomeProduct = {
+      id: s.productId,
+      name: s.productName,
+      price: s.originalPrice,
+      description: s.description ?? null,
+      image_url: s.imageUrl ?? null,
+    };
+    return fallback;
+  });
+  const rest = list.filter((p) => !seckillIds.has(p.id));
+  // 至少保持 4 格；秒杀商品多于 4 个时全部展示
+  return [...first, ...rest].slice(0, Math.max(4, first.length));
 });
 </script>
 
@@ -273,42 +290,52 @@ const displayProducts = computed<HomeProduct[]>(() => {
         </button>
       </header>
 
-      <!-- 限时秒杀：管理员在商品管理后台设置后，置顶展示在特色商品上方 -->
-      <div v-if="!loading && seckill" class="seckill-card" @click="goProduct(seckill.productId)">
-        <div class="seckill-card__head">
-          <span class="seckill-card__tag">限时秒杀</span>
-          <span class="seckill-card__countdown">
-            {{ seckill.state === 'upcoming' ? `${seckillCountdown} 后开抢` : `距结束 ${seckillCountdown}` }}
-          </span>
-        </div>
-        <div class="seckill-card__body">
-          <div class="seckill-card__img">
-            <img
-              v-if="seckill.imageUrl"
-              :src="productImage(seckill.imageUrl)"
-              :alt="seckill.productName"
-              width="200"
-              height="200"
-              loading="lazy"
-              decoding="async"
-            />
-            <span v-else>🎁</span>
-          </div>
-          <div class="seckill-card__info">
-            <div class="seckill-card__name">{{ seckill.productName }}</div>
-            <div class="seckill-card__price">
-              <span class="seckill-card__now">¥{{ seckill.seckillPrice.toFixed(2) }}</span>
-              <span class="seckill-card__origin">¥{{ seckill.originalPrice.toFixed(2) }}</span>
-              <span v-if="seckill.discountText" class="seckill-card__discount">{{ seckill.discountText }}</span>
+      <!-- 限时秒杀：多场活动在一条内轮播，避免堆叠占屏；下方商品区秒杀商品仍统一置顶 -->
+      <van-swipe
+        v-if="!loading && seckills.length"
+        class="seckill-swipe"
+        :autoplay="seckills.length > 1 ? 4000 : 0"
+        :show-indicators="seckills.length > 1"
+        indicator-color="#fff"
+      >
+        <van-swipe-item v-for="s in seckills" :key="`sk-${s.id}`">
+          <div class="seckill-card" @click="goProduct(s.productId)">
+            <div class="seckill-card__head">
+              <span class="seckill-card__tag">限时秒杀</span>
+              <span class="seckill-card__countdown">
+                {{ s.state === 'upcoming' ? `${countdownOf(s)} 后开抢` : `距结束 ${countdownOf(s)}` }}
+              </span>
             </div>
-            <div class="seckill-card__meta">
-              <span>每人限购 {{ seckill.limitPerUser }} 件</span>
-              <span v-if="seckill.remaining !== null">仅剩 {{ seckill.remaining }} 件</span>
-              <span v-else>名额不限</span>
+            <div class="seckill-card__body">
+              <div class="seckill-card__img">
+                <img
+                  v-if="s.imageUrl"
+                  :src="productImage(s.imageUrl)"
+                  :alt="s.productName"
+                  width="200"
+                  height="200"
+                  loading="lazy"
+                  decoding="async"
+                />
+                <span v-else>🎁</span>
+              </div>
+              <div class="seckill-card__info">
+                <div class="seckill-card__name">{{ s.productName }}</div>
+                <div class="seckill-card__price">
+                  <span class="seckill-card__now">¥{{ s.seckillPrice.toFixed(2) }}</span>
+                  <span class="seckill-card__origin">¥{{ s.originalPrice.toFixed(2) }}</span>
+                  <span v-if="s.discountText" class="seckill-card__discount">{{ s.discountText }}</span>
+                </div>
+                <div class="seckill-card__meta">
+                  <span>每人限购 {{ s.limitPerUser }} 件</span>
+                  <span v-if="s.remaining !== null">仅剩 {{ s.remaining }} 件</span>
+                  <span v-else>名额不限</span>
+                </div>
+              </div>
             </div>
           </div>
-        </div>
-      </div>
+        </van-swipe-item>
+      </van-swipe>
 
       <!-- 加载中渲染与终态同尺寸骨架，避免区块高度跳变 -->
       <div v-if="loading" class="product-grid">
@@ -328,7 +355,7 @@ const displayProducts = computed<HomeProduct[]>(() => {
           @click="goProduct(p.id)"
         >
           <div class="product-img">
-            <span v-if="seckill && p.id === seckill.productId" class="seckill-badge">秒杀</span>
+            <span v-if="seckillOf(p.id)" class="seckill-badge">秒杀</span>
             <img
               v-if="p.image_url"
               :src="productImage(p.image_url)"
@@ -344,8 +371,8 @@ const displayProducts = computed<HomeProduct[]>(() => {
           <div class="product-body">
             <div class="product-name">{{ p.name }}</div>
             <div class="product-bottom">
-              <div v-if="seckill && p.id === seckill.productId" class="product-price">
-                ¥{{ seckill.seckillPrice.toFixed(2) }}
+              <div v-if="seckillOf(p.id)" class="product-price">
+                ¥{{ seckillPriceOf(p.id).toFixed(2) }}
                 <span class="product-price__origin">¥{{ Number(p.price).toFixed(2) }}</span>
               </div>
               <div v-else class="product-price">¥{{ Number(p.price).toFixed(2) }}</div>
@@ -771,12 +798,19 @@ const displayProducts = computed<HomeProduct[]>(() => {
 
 /* ============ 限时秒杀（特色商品顶部大卡 + 商品卡角标） ============ */
 .seckill-card {
-  margin-bottom: 12px;
+  margin-bottom: 0;
   border-radius: var(--radius-md);
   overflow: hidden;
   background: linear-gradient(135deg, #A8453D 0%, #C96A5E 100%);
   color: #fff;
   cursor: pointer;
+}
+
+/* 多场秒杀轮播容器：整体一行，切换活动而不堆叠 */
+.seckill-swipe {
+  margin-bottom: 12px;
+  border-radius: var(--radius-md);
+  overflow: hidden;
 }
 
 .seckill-card__head {
