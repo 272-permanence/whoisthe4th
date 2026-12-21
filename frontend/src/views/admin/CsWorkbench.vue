@@ -83,7 +83,10 @@ const listItems = computed<CsListItem[]>(() => {
  */
 async function loadHistoryConversations(): Promise<void> {
   try {
-    const resp = await fetch(`${API_BASE_URL}/api/v1/cs/conversations`);
+    const token = userStore.token;
+    const resp = await fetch(`${API_BASE_URL}/api/v1/cs/conversations`, {
+      headers: token === '' ? {} : { Authorization: `Bearer ${token}` },
+    });
     const json = await resp.json();
     if (json?.code === 0) {
       historyConversations.value = (json.data ?? []) as CsHistoryConversation[];
@@ -121,7 +124,7 @@ watch(status, async (s) => {
   if (s === 'connected' && !identity.value) {
     // 重连后重新注册
     try {
-      await connect('agent', { nickname: agentNickname.value, userId: agentUserId.value });
+      await connect('agent', { nickname: agentNickname.value, userId: agentUserId.value, token: userStore.token });
     } catch (err) {
       console.warn('客服身份注册失败:', err);
     }
@@ -200,7 +203,7 @@ function backToList(): void {
 onMounted(async () => {
   window.addEventListener('resize', onResize);
   try {
-    await connect('agent', { nickname: agentNickname.value, userId: agentUserId.value });
+    await connect('agent', { nickname: agentNickname.value, userId: agentUserId.value, token: userStore.token });
   } catch (err) {
     alert(`客服连接失败: ${err instanceof Error ? err.message : '未知错误'}\n请刷新页面重试`);
   }

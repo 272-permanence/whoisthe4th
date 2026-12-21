@@ -24,7 +24,7 @@ const MAX_TTS_TEXT_LENGTH = 500;
 const MIN_RESUME_SEQ = 0;
 
 /** 允许上传的音频 MIME 类型白名单（安全规约要求校验文件类型，防止上传恶意文件） */
-const ALLOWED_AUDIO_MIME_TYPES = new Set([
+export const ALLOWED_AUDIO_MIME_TYPES = new Set([
   'audio/wav',
   'audio/x-wav',
   'audio/wave',
@@ -35,6 +35,15 @@ const ALLOWED_AUDIO_MIME_TYPES = new Set([
   'audio/mp4',
   'audio/x-m4a'
 ]);
+
+/**
+ * 判断音频 MIME 是否在白名单内
+ * @param mimetype 上传文件声明的 MIME，可能带参数（如 audio/webm;codecs=opus）
+ */
+export function isAllowedAudioMime(mimetype: string): boolean {
+  const base = mimetype.split(';')[0]?.trim().toLowerCase() ?? '';
+  return ALLOWED_AUDIO_MIME_TYPES.has(base);
+}
 
 /**
  * 解析查询参数中的断线续传序号
@@ -60,7 +69,7 @@ export async function handleTranscribe(req: Request, res: Response): Promise<voi
     res.status(400).json({ code: ErrorCodeEnum.INVALID_AUDIO, message: '缺少 audio 音频文件字段' });
     return;
   }
-  if (!ALLOWED_AUDIO_MIME_TYPES.has(file.mimetype)) {
+  if (!isAllowedAudioMime(file.mimetype)) {
     res.status(400).json({ code: ErrorCodeEnum.INVALID_AUDIO, message: `不支持的音频类型: ${file.mimetype}` });
     return;
   }

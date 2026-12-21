@@ -72,8 +72,8 @@ export interface UseCsSocketReturn {
   messages: Readonly<ReturnType<typeof ref<CsMessage[]>>>['value'];
   /** 当前在线用户列表（客服工作台才有数据） */
   onlineUsers: Readonly<ReturnType<typeof ref<CsOnlineUser[]>>>['value'];
-  /** 连接并注册身份 */
-  connect: (role: 'user' | 'agent', opts?: { nickname?: string; userId?: string }) => Promise<CsIdentity>;
+  /** 连接并注册身份（客服必须带管理员 token） */
+  connect: (role: 'user' | 'agent', opts?: { nickname?: string; userId?: string; token?: string }) => Promise<CsIdentity>;
   /** 断开连接 */
   disconnect: () => void;
   /** 用户发消息 */
@@ -90,6 +90,20 @@ export interface UseCsSocketReturn {
 
 /** 单例：全局 socket 实例，避免多次 connect */
 let _socket: Socket | null = null;
+
+/**
+ * 读取登录 token（与 stores/user 的持久化键保持一致）
+ * 客服身份要凭管理员 token 才能注册，REST 接口也要带同一个 token
+ */
+function getAuthToken(): string {
+  return localStorage.getItem('whoisthe4th_token') || localStorage.getItem('token') || '';
+}
+
+/** 携带登录 token 的请求头（未登录时为空对象） */
+function authHeader(): Record<string, string> {
+  const token = getAuthToken();
+  return token === '' ? {} : { Authorization: `Bearer ${token}` };
+}
 
 /**
  * 客服当前正在查看的会话 ID（conversationId）
@@ -203,7 +217,7 @@ export function useCsSocket() {
    */
   async function _refreshUserList(): Promise<void> {
     try {
-      const resp = await fetch(`${API_BASE_URL}/api/v1/cs/users`);
+      const resp = await fetch(`${API_BASE_URL}/api/v1/cs/users`, { headers: authHeader() });
       const json = await resp.json();
       if (json?.code === 0) {
         onlineUsers.value = json.data as CsOnlineUser[];
@@ -218,7 +232,7 @@ export function useCsSocket() {
    */
   function connect(
     role: 'user' | 'agent',
-    opts: { nickname?: string; userId?: string } = {},
+    opts: { nickname?: string; userId?: string; token?: string } = {},
   ): Promise<CsIdentity> {
     return new Promise((resolve, reject) => {
       const sock = _ensureSocket();
@@ -237,13 +251,13 @@ export function useCsSocket() {
   function _doRegister(
     sock: Socket,
     role: 'user' | 'agent',
-    opts: { nickname?: string; userId?: string },
+    opts: { nickname?: string; userId?: string; token?: string },
     resolve: (id: CsIdentity) => void,
     reject: (err: Error) => void,
   ): void {
     sock.emit(
       EVENTS.REGISTER,
-      { role, nickname: opts.nickname, userId: opts.userId },
+      { role, nickname: opts.nickname, userId: opts.userId, token: opts.token },
       (ack: { ok: boolean; user?: CsIdentity; error?: string }) => {
         if (ack.ok && ack.user) {
           identity.value = ack.user;

@@ -10,7 +10,8 @@
  *  4. 统一错误码 + 中文提示 + retry-after 响应头
  *  5. 全部纯内存计数器（进程内演示够用，多节点需 Redis Store）
  *
- * 只在成员C的 /api/v1/auth 路由区块挂载，不动队友路由。
+ * 原只服务于 /api/v1/auth 路由区块，现导出 makeLimiter 供组内复用
+ * （成员A 的 ASR/TTS、埋点上报等公开接口限流）。
  */
 import rateLimit from 'express-rate-limit';
 import type { Request, Response, NextFunction } from 'express';
@@ -159,6 +160,14 @@ export const registerLimiter = makeLimiter({
   windowMs: 60 * 60 * 1000,
   max: readMax('RATE_LIMIT_REGISTER_MAX', 5),
   message: '注册过于频繁，请稍后再试',
+});
+
+// ================ 7. 语音接口（ASR + TTS 共用同一计数） ================
+/** 语音识别 + 语音合成合计：1 分钟 20 次（防止匿名刷外部合成额度） */
+export const voiceLimiter = makeLimiter({
+  windowMs: 1 * 60 * 1000,
+  max: 20,
+  message: '语音接口调用过于频繁，请稍后再试',
 });
 
 /**

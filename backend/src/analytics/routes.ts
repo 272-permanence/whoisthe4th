@@ -22,8 +22,17 @@ import {
   listTrackedUserIds,
 } from './profileService.js';
 import { findUserById } from '../services/authDb.js';
+import { requireRole, requireSseAuth } from '../middleware/auth.js';
+import { makeLimiter } from '../middleware/rateLimit.js';
 
 const log = createLogger('analytics');
+
+/** 埋点上报限流：公开接口按 IP 限流，防止匿名循环刷库（60 次/分钟） */
+const analyticsLogLimiter = makeLimiter({
+  windowMs: 60 * 1000,
+  max: 60,
+  message: '埋点上报过于频繁，请稍后再试',
+});
 
 const router = Router();
 const PUSH_INTERVAL = 5000; // 每 5 秒推送一次统计数据
@@ -138,8 +147,9 @@ async function isPushLeader(redis: Redis): Promise<boolean> {
 /**
  * POST /api/v1/analytics/log
  * 埋点采集：接收前端上报的交互日志，做情感分析后存入 MySQL
+ * 匿名可写（前端埋点不区分登录态），但按 IP 限流防止刷库
  */
-router.post('/log', async (req: Request, res: Response) => {
+router.post('/log', analyticsLogLimiter, async (req: Request, res: Response) => {
   const { userId, message, response, scenicSpot, userRating } = req.body || {};
 
   if (!userId || !message) {
@@ -179,6 +189,13 @@ router.post('/log', async (req: Request, res: Response) => {
     data: { id: insertResult.insertId, sentimentScore: score, sentimentLabel: label }
   });
 });
+
+/**
+ * 除埋点上报外，统计 / 审计 / 画像 / 行为 / 推荐接口全部仅管理员可读。
+ * 必须挂在 /log 之后：埋点上报保持公开，其余接口匿名一律 401、非管理员 403。
+ * 其中 /stream 是 SSE（EventSource 带不了请求头），走 requireSseAuth 支持 ?token=。
+ */
+router.use(requireSseAuth, requireRole('admin'));
 
 /**
  * GET /api/v1/analytics/stats

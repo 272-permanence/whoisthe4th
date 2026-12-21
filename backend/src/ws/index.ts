@@ -37,8 +37,15 @@ import {
   clearUnread,
 } from './store.js';
 import { loadCsHistory, saveCsMessage } from './db.js';
+import { verifyToken, getTokenVersion, type JwtPayload } from '../services/authService.js';
 
 const log = createLogger('cs-socket');
+
+/** 单条消息最大长度（字符），超出直接拒绝，避免长文本刷库 */
+const MAX_MESSAGE_LENGTH = 1000;
+/** 单 socket 消息频率窗口与上限：1 秒内超过 5 条判定为刷屏 */
+const MSG_RATE_WINDOW_MS = 1000;
+const MSG_RATE_MAX = 5;
 
 /** 客服 namespace */
 let io: Server | null = null;
@@ -72,13 +79,13 @@ export function initCsSocket(httpServer: HttpServer): void {
     });
 
     // ========== 用户发消息 ==========
-    socket.on(ClientEvents.USER_SEND, (payload: SendPayload) => {
-      handleUserSend(socket, payload);
+    socket.on(ClientEvents.USER_SEND, (payload: SendPayload, ack?: (res: SendAck) => void) => {
+      handleUserSend(socket, payload, ack);
     });
 
     // ========== 客服发消息 ==========
-    socket.on(ClientEvents.AGENT_SEND, (payload: SendPayload) => {
-      handleAgentSend(socket, payload);
+    socket.on(ClientEvents.AGENT_SEND, (payload: SendPayload, ack?: (res: SendAck) => void) => {
+      handleAgentSend(socket, payload, ack);
     });
 
     // ========== 客服接入用户 ==========
@@ -130,6 +137,12 @@ interface SendPayload {
   targetId?: string;
 }
 
+/** 发送消息的 ack 回执 */
+interface SendAck {
+  ok: boolean;
+  error?: string;
+}
+
 interface AgentJoinPayload {
   /** 要接入的 userId */
   userId: string;
@@ -142,15 +155,62 @@ interface AgentLeavePayload {
 
 // ========== 事件处理函数 ==========
 
+/**
+ * 校验客服身份：token 合法 + 角色 admin + token 版本未失效
+ * @param token 前端注册时携带的登录 token
+ * @returns 校验通过返回 JWT 载荷，否则返回 null（调用方回 ack 拒绝）
+ */
+function verifyAgentToken(token?: string): JwtPayload | null {
+  if (!token) return null;
+  let payload: JwtPayload;
+  try {
+    payload = verifyToken(token);
+  } catch {
+    return null;
+  }
+  if (payload.role !== 'admin') return null;
+  // 主动登出 / 改密 / 降权后 token 版本自增，旧 token 不能继续接管客服
+  if ((payload.v ?? 0) !== getTokenVersion(payload.uid)) return null;
+  return payload;
+}
+
+/**
+ * 消息频率限制：同一 socket 1 秒内超过 5 条判定为刷屏
+ * @returns true 表示已超限，调用方应断开连接
+ */
+function isFlooding(socket: Socket): boolean {
+  const now = Date.now();
+  const recent = ((socket.data.sendStamps as number[] | undefined) ?? []).filter(
+    (stamp) => now - stamp < MSG_RATE_WINDOW_MS,
+  );
+  recent.push(now);
+  socket.data.sendStamps = recent;
+  return recent.length > MSG_RATE_MAX;
+}
+
+/**
+ * 校验消息内容长度
+ * @returns 错误提示；长度合法返回 null
+ */
+function checkContentLength(content: string): string | null {
+  return content.length > MAX_MESSAGE_LENGTH ? `消息长度不能超过 ${MAX_MESSAGE_LENGTH} 字` : null;
+}
+
 /** 注册身份 */
 function handleRegister(socket: Socket, payload: RegisterPayload, ack?: (res: RegisterAck) => void): void {
-  const { role, nickname = '访客', userId, token } = payload;
+  const { role, nickname, userId, token } = payload;
 
   if (role === 'agent') {
     // ---------- 客服注册 ----------
-    // MVP：暂不严格校验 token（由前端路由守卫保证只有 admin 角色能进客服工作台）
-    // 正式环境应校验 JWT 的 role === 'admin'
-    const agentId = userId ?? `agent-${socket.id.slice(0, 6)}`;
+    // 客服能收到全部用户消息，身份必须由管理员 token 证明：
+    // 匿名 socket 或普通用户 token 一律拒绝，客服 ID 只认 token 里的 uid
+    const payloadJwt = verifyAgentToken(token);
+    if (!payloadJwt) {
+      ack?.({ ok: false, error: '客服身份校验失败，请重新登录管理员账号' });
+      return;
+    }
+
+    const agentId = String(payloadJwt.uid);
     const agent: Agent = {
       id: agentId,
       nickname: nickname || `客服-${agentId.slice(0, 4)}`,
@@ -208,10 +268,19 @@ function handleRegister(socket: Socket, payload: RegisterPayload, ack?: (res: Re
 }
 
 /** 用户发消息 → 推给服务该用户的客服 */
-function handleUserSend(socket: Socket, payload: SendPayload): void {
+function handleUserSend(socket: Socket, payload: SendPayload, ack?: (res: SendAck) => void): void {
   const userId = socket.data.userId as string | undefined;
   if (!userId) {
     socket.emit(ServerEvents.ERROR, { message: '未注册，请先 cs:register' });
+    ack?.({ ok: false, error: '未注册，请先 cs:register' });
+    return;
+  }
+
+  // 刷屏保护：1 秒内超过 5 条直接断开，避免高频消息把库和广播打满
+  if (isFlooding(socket)) {
+    log.WARN(`[WS] 用户 ${userId} 发送过于频繁，主动断开 socketId=${socket.id}`);
+    ack?.({ ok: false, error: '消息发送过于频繁，连接已断开' });
+    socket.disconnect(true);
     return;
   }
 
@@ -220,6 +289,13 @@ function handleUserSend(socket: Socket, payload: SendPayload): void {
 
   const content = payload.content?.trim();
   if (!content) return;
+
+  const lengthError = checkContentLength(content);
+  if (lengthError) {
+    socket.emit(ServerEvents.ERROR, { message: lengthError });
+    ack?.({ ok: false, error: lengthError });
+    return;
+  }
 
   const conversationId = getConversationId(userId);
   const msg: ChatMessage = {
@@ -253,13 +329,22 @@ function handleUserSend(socket: Socket, payload: SendPayload): void {
   socket.nsp.to('agents').emit(ServerEvents.USER_LIST, getAllOnlineUserList());
 
   log.INFO(`[WS] 用户 ${userId} 发消息 (${content.length}字) → 广播给全部在线管理员`);
+  ack?.({ ok: true });
 }
 
 /** 客服发消息 → 推给对应用户 */
-function handleAgentSend(socket: Socket, payload: SendPayload): void {
+function handleAgentSend(socket: Socket, payload: SendPayload, ack?: (res: SendAck) => void): void {
   const agentId = socket.data.agentId as string | undefined;
   if (!agentId) {
     socket.emit(ServerEvents.ERROR, { message: '未注册为客服，请先 cs:register' });
+    ack?.({ ok: false, error: '未注册为客服，请先 cs:register' });
+    return;
+  }
+
+  if (isFlooding(socket)) {
+    log.WARN(`[WS] 客服 ${agentId} 发送过于频繁，主动断开 socketId=${socket.id}`);
+    ack?.({ ok: false, error: '消息发送过于频繁，连接已断开' });
+    socket.disconnect(true);
     return;
   }
 
@@ -269,11 +354,19 @@ function handleAgentSend(socket: Socket, payload: SendPayload): void {
   const targetUserId = payload.targetId ?? agent.servingUserId;
   if (!targetUserId) {
     socket.emit(ServerEvents.ERROR, { message: '未指定目标用户' });
+    ack?.({ ok: false, error: '未指定目标用户' });
     return;
   }
 
   const content = payload.content?.trim();
   if (!content) return;
+
+  const lengthError = checkContentLength(content);
+  if (lengthError) {
+    socket.emit(ServerEvents.ERROR, { message: lengthError });
+    ack?.({ ok: false, error: lengthError });
+    return;
+  }
 
   const conversationId = getConversationId(targetUserId);
   const msg: ChatMessage = {
@@ -295,6 +388,7 @@ function handleAgentSend(socket: Socket, payload: SendPayload): void {
   socket.nsp.to(convRoom(targetUserId)).emit(ServerEvents.NEW_MESSAGE, msg);
 
   log.INFO(`[WS] 客服 ${agentId} → 用户 ${targetUserId} (${content.length}字)`);
+  ack?.({ ok: true });
 }
 
 /** 客服接入某个用户（在线用户走实时，离线用户也能打开历史会话） */

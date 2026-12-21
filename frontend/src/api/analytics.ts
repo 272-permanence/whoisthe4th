@@ -9,6 +9,11 @@ import { API_BASE_URL } from '../constants/apiConstants';
 
 const BASE_URL = `${API_BASE_URL}/api/v1/analytics`;
 
+/** 读取登录 token（大屏统计接口已收紧为管理员专属） */
+function getToken(): string {
+  return localStorage.getItem('whoisthe4th_token') || localStorage.getItem('token') || '';
+}
+
 export interface SentimentDist {
   positive: number;
   neutral: number;
@@ -82,7 +87,10 @@ export async function reportInteraction(params: {
  * 获取统计数据（初次加载）
  */
 export async function getStats(): Promise<AnalyticsStats> {
-  const res = await fetch(`${BASE_URL}/stats`);
+  const token = getToken();
+  const res = await fetch(`${BASE_URL}/stats`, {
+    headers: token === '' ? {} : { Authorization: `Bearer ${token}` },
+  });
   const json = await res.json();
   return json.data;
 }
@@ -93,7 +101,10 @@ export async function getStats(): Promise<AnalyticsStats> {
  * @returns 关闭连接的函数
  */
 export function connectStatsStream(onStats: (stats: AnalyticsStats) => void): () => void {
-  const eventSource = new EventSource(`${BASE_URL}/stream`);
+  // EventSource 不能自定义请求头，后端支持用 ?token= 传递登录态
+  const token = getToken();
+  const url = token === '' ? `${BASE_URL}/stream` : `${BASE_URL}/stream?token=${encodeURIComponent(token)}`;
+  const eventSource = new EventSource(url);
 
   eventSource.addEventListener('stats', (event: MessageEvent) => {
     const stats = JSON.parse(event.data) as AnalyticsStats;

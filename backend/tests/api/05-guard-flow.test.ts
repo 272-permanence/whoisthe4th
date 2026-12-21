@@ -6,7 +6,8 @@
  *   一条「谁能看什么、谁能改什么」的验收链路：
  *     - 后台接口：无 token → 401、普通用户 → 403、管理员 → 200
  *     - 订单归属：A 的订单 B 查不到（403）
- *     - 已知缺口（it.fails）：POI 写接口与客服历史接口目前没有鉴权守卫。
+ *     - 客服接口已补守卫：匿名 401、普通用户 403、管理员 200
+ *     - 已知缺口（it.fails）：POI 写接口目前还没有鉴权守卫。
  *       用 it.fails 把「现在确实是裸的」钉住：哪天补上守卫，这条用例会失败并提醒更新文档。
  */
 import { describe, it, expect } from 'vitest';
@@ -78,7 +79,7 @@ describe('越权访问业务数据', () => {
   });
 });
 
-describe('已知缺口（补上守卫后这两条会失败，提醒同步文档）', () => {
+describe('已知缺口（POI 写接口，成员D 待补守卫）', () => {
   it.fails('POI 新建接口目前没有鉴权（任何人都能改景点数据）', async () => {
     const res = await api('/api/v1/poi', {
       method: 'POST',
@@ -86,9 +87,18 @@ describe('已知缺口（补上守卫后这两条会失败，提醒同步文档�
     });
     expect(res.status).toBe(401);
   });
+});
 
-  it.fails('客服历史/在线列表接口目前没有鉴权（任何人可读任意用户会话）', async () => {
-    const res = await api('/api/v1/cs/history/u1');
-    expect(res.status).toBe(401);
+describe('客服接口已补守卫（原「已知缺口」，现已修复）', () => {
+  it('匿名读客服历史 / 在线列表 → 401', async () => {
+    expect((await api('/api/v1/cs/history/u1')).status).toBe(401);
+    expect((await api('/api/v1/cs/users')).status).toBe(401);
+    expect((await api('/api/v1/cs/conversations')).status).toBe(401);
+  });
+
+  it('普通用户读客服历史 → 403，管理员 → 200', async () => {
+    const { userA, admin } = getState();
+    expect((await api('/api/v1/cs/history/u1', { token: userA.token })).status).toBe(403);
+    expect((await api('/api/v1/cs/history/u1', { token: admin.token })).status).toBe(200);
   });
 });

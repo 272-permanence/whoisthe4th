@@ -9,9 +9,16 @@ import { Router, type Request, type Response } from 'express';
 import { getAllOnlineUserList, getConversationHistory } from '../ws/index.js';
 import { listCsConversations } from '../ws/db.js';
 import { createLogger } from '../common/logger.js';
+import { requireAuth, requireRole } from '../middleware/auth.js';
 
 const router = Router();
 const log = createLogger('cs-rest');
+
+/**
+ * 客服工作台全部接口仅管理员可读：
+ * 会话列表、在线用户列表、任意用户的聊天记录都属于后台数据，匿名一律 401。
+ */
+router.use(requireAuth, requireRole('admin'));
 
 /**
  * GET /api/v1/cs/conversations

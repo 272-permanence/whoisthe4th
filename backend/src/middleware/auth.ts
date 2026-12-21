@@ -106,6 +106,20 @@ export function requireAuth(req: Request, _res: Response, next: NextFunction): v
   next();
 }
 
+/**
+ * SSE / EventSource 专用鉴权：浏览器 EventSource 无法自定义请求头，
+ * 因此允许把 token 放在 ?token= 查询参数里，转成标准 Authorization 头后复用 requireAuth。
+ * 仅供 text/event-stream 这类只能 GET、带不了请求头的接口使用，其余接口一律走 requireAuth。
+ */
+export function requireSseAuth(req: Request, res: Response, next: NextFunction): void {
+  const header = req.headers.authorization;
+  const queryToken = typeof req.query.token === 'string' ? req.query.token : '';
+  if ((!header || !header.startsWith('Bearer ')) && queryToken !== '') {
+    req.headers.authorization = `Bearer ${queryToken}`;
+  }
+  requireAuth(req, res, next);
+}
+
 /** 必须具备指定角色（需先经过 requireAuth） */
 export function requireRole(role: JwtPayload['role']) {
   return (req: Request, _res: Response, next: NextFunction): void => {

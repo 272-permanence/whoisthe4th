@@ -11,7 +11,7 @@
  *   因此断言稳定、不花外部额度，同时事件格式与真实 LLM 完全一致。
  */
 import { describe, it, expect } from 'vitest';
-import { getState, baseUrl } from './client.js';
+import { getState, baseUrl, api } from './client.js';
 
 /** 发一次 SSE 请求，收集完整响应文本（chat/stream 已加 requireAuth，默认带测试用户 token） */
 async function chatStream(
@@ -95,39 +95,76 @@ describe('AI 导览 SSE 流式对话', () => {
   });
 });
 
-describe('在线客服 REST', () => {
-  it('在线用户列表可读，返回数组', async () => {
-    const res = await fetch(`${baseUrl()}/api/v1/cs/users`);
-    expect(res.status).toBe(200);
-    const json: any = await res.json();
-    expect(Array.isArray(json.data)).toBe(true);
+describe('在线客服 REST（仅管理员可读）', () => {
+  it('无 token 一律 401，匿名拿不到在线列表与会话记录', async () => {
+    const paths = ['/api/v1/cs/users', '/api/v1/cs/conversations', '/api/v1/cs/history/u1'];
+    for (const path of paths) {
+      const res = await api(path);
+      expect(res.status, `未登录访问 ${path}`).toBe(401);
+    }
   });
 
-  it('会话历史接口按 userId 返回数组（无记录时为空数组，不 500）', async () => {
+  it('普通用户 token → 403（已登录也不能读别人的会话）', async () => {
     const { userA } = getState();
-    const res = await fetch(`${baseUrl()}/api/v1/cs/history/${userA.userId}`);
-    expect(res.status).toBe(200);
-    const json: any = await res.json();
-    expect(Array.isArray(json.data)).toBe(true);
+    const res = await api('/api/v1/cs/history/u1', { token: userA.token });
+    expect(res.status).toBe(403);
   });
 
-  it('历史会话列表可读（客服工作台首屏数据）', async () => {
-    const res = await fetch(`${baseUrl()}/api/v1/cs/conversations`);
+  it('管理员 token：在线用户列表可读，返回数组', async () => {
+    const { admin } = getState();
+    const res = await api('/api/v1/cs/users', { token: admin.token });
     expect(res.status).toBe(200);
-    const json: any = await res.json();
-    expect(Array.isArray(json.data)).toBe(true);
+    expect(Array.isArray(res.body.data)).toBe(true);
+  });
+
+  it('管理员 token：会话历史按 userId 返回数组（无记录时为空数组，不 500）', async () => {
+    const { userA, admin } = getState();
+    const res = await api(`/api/v1/cs/history/${userA.userId}`, { token: admin.token });
+    expect(res.status).toBe(200);
+    expect(Array.isArray(res.body.data)).toBe(true);
+  });
+
+  it('管理员 token：历史会话列表可读（客服工作台首屏数据）', async () => {
+    const { admin } = getState();
+    const res = await api('/api/v1/cs/conversations', { token: admin.token });
+    expect(res.status).toBe(200);
+    expect(Array.isArray(res.body.data)).toBe(true);
   });
 });
 
 describe('语音链路接口契约（mock 提供方）', () => {
-  it('ASR 不带文件 → 400（前端应先录音再上传）', async () => {
+  it('ASR 无 token → 401（匿名不能刷识别额度）', async () => {
     const res = await fetch(`${baseUrl()}/api/v1/asr-tts/asr`, { method: 'POST', body: new FormData() });
-    expect(res.status).toBeGreaterThanOrEqual(400);
-    expect(res.status).toBeLessThan(500);
+    expect(res.status).toBe(401);
   });
 
-  it('TTS 流式接口缺 text → 400', async () => {
-    const res = await fetch(`${baseUrl()}/api/v1/tts/stream`);
+  it('ASR 已登录但不带文件 → 400（前端应先录音再上传）', async () => {
+    const { admin } = getState();
+    const res = await fetch(`${baseUrl()}/api/v1/asr-tts/asr`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${admin.token}` },
+      body: new FormData(),
+    });
+    expect(res.status).toBe(400);
+  });
+
+  it('TTS 无 token → 401', async () => {
+    const res = await fetch(`${baseUrl()}/api/v1/tts/stream?text=你好`);
+    expect(res.status).toBe(401);
+  });
+
+  it('TTS 已登录但缺 text → 400', async () => {
+    const { admin } = getState();
+    const res = await fetch(`${baseUrl()}/api/v1/tts/stream`, {
+      headers: { Authorization: `Bearer ${admin.token}` },
+    });
+    expect(res.status).toBe(400);
+  });
+
+  it('TTS 支持 ?token= 传登录态（EventSource 带不了请求头）', async () => {
+    const { admin } = getState();
+    const res = await fetch(`${baseUrl()}/api/v1/tts/stream?token=${encodeURIComponent(admin.token)}`);
+    // 鉴权通过后才会走到「text 不能为空」的 400，说明 token 查询参数生效
     expect(res.status).toBe(400);
   });
 });

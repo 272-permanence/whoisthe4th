@@ -180,7 +180,7 @@ const routes = [
     path: '/dashboard',
     name: 'dashboard',
     component: () => import('../views/Dashboard.vue'),
-    meta: { title: '运营大屏', requiresAuth: true },
+    meta: { title: '运营大屏', requiresAuth: true, requiresAdmin: true },
   },
 
   // ============ 登录相关（成员C） ============

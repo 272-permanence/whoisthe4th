@@ -28,8 +28,13 @@ export async function transcribeAudio(blob: Blob): Promise<AsrResultData> {
  * 构造 TTS 流式接口地址
  * @param params 文本与断线续传序号
  * @returns 供 EventSource 订阅的完整 URL
+ * @description 后端已要求登录，EventSource 无法自定义请求头，token 只能放在查询参数里
  */
 export function buildTtsStreamUrl(params: { text: string; lastSeq: number }): string {
   const query = new URLSearchParams({ text: params.text, lastSeq: String(params.lastSeq) });
+  const token = localStorage.getItem('whoisthe4th_token') || localStorage.getItem('token') || '';
+  if (token !== '') {
+    query.set('token', token);
+  }
   return `${API_BASE_URL}${INTERACTION_API_PREFIX}/tts/stream?${query.toString()}`;
 }
