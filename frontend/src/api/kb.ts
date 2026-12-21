@@ -10,6 +10,12 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000
 /** 知识库接口前缀 */
 const KB_BASE_URL = `${API_BASE_URL}/api/v1/kb`;
 
+/** 携带登录 token（知识库接口已改为需登录，写操作还要 admin） */
+function authHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  const token = localStorage.getItem('whoisthe4th_token') || localStorage.getItem('token') || '';
+  return token ? { ...extra, Authorization: `Bearer ${token}` } : extra;
+}
+
 /** 后端统一响应结构 */
 export interface ApiResult<T> {
   code: number;
@@ -68,7 +74,11 @@ export interface KbSearchHit {
 export async function uploadDocument(file: File): Promise<KbUploadResult> {
   const formData = new FormData();
   formData.append('file', file);
-  const response = await fetch(`${KB_BASE_URL}/documents`, { method: 'POST', body: formData });
+  const response = await fetch(`${KB_BASE_URL}/documents`, {
+    method: 'POST',
+    body: formData,
+    headers: authHeaders()
+  });
   const payload = (await response.json()) as ApiResult<KbUploadResult>;
   if (payload.code !== 0) {
     throw new Error(payload.message);
@@ -81,7 +91,7 @@ export async function uploadDocument(file: File): Promise<KbUploadResult> {
  * @returns 文档列表
  */
 export async function fetchDocuments(): Promise<KbDocument[]> {
-  const payload = (await (await fetch(`${KB_BASE_URL}/documents`)).json()) as ApiResult<KbDocument[]>;
+  const payload = (await (await fetch(`${KB_BASE_URL}/documents`, { headers: authHeaders() })).json()) as ApiResult<KbDocument[]>;
   return payload.data;
 }
 
@@ -91,7 +101,7 @@ export async function fetchDocuments(): Promise<KbDocument[]> {
  */
 export async function deleteDocument(documentId: string): Promise<void> {
   const payload = (await (
-    await fetch(`${KB_BASE_URL}/documents/${documentId}`, { method: 'DELETE' })
+    await fetch(`${KB_BASE_URL}/documents/${documentId}`, { method: 'DELETE', headers: authHeaders() })
   ).json()) as ApiResult<null>;
   if (payload.code !== 0) {
     throw new Error(payload.message);
@@ -106,7 +116,7 @@ export async function deleteDocument(documentId: string): Promise<void> {
  */
 export async function reindexDocument(documentId: string): Promise<KbUploadResult> {
   const payload = (await (
-    await fetch(`${KB_BASE_URL}/documents/${documentId}/reindex`, { method: 'POST' })
+    await fetch(`${KB_BASE_URL}/documents/${documentId}/reindex`, { method: 'POST', headers: authHeaders() })
   ).json()) as ApiResult<KbUploadResult>;
   if (payload.code !== 0) {
     throw new Error(payload.message);
@@ -124,7 +134,7 @@ export async function searchKnowledge(query: string, topK: number): Promise<KbSe
   const payload = (await (
     await fetch(`${KB_BASE_URL}/search`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ query, topK })
     })
   ).json()) as ApiResult<KbSearchHit[]>;
@@ -143,17 +153,35 @@ export function subscribeProgress(
   onEvent: (event: KbProgressEvent) => void,
   onFinish: (event: KbProgressEvent) => void
 ): () => void {
-  const source = new EventSource(`${KB_BASE_URL}/tasks/${taskId}/progress`);
-  source.addEventListener('progress', (message) => {
-    const event = JSON.parse((message as MessageEvent<string>).data) as KbProgressEvent;
-    onEvent(event);
-    if (event.stage === 'done' || event.stage === 'failed') {
-      source.close();
-      onFinish(event);
+  // 后端进度接口已需登录，EventSource 无法带 Authorization 头，改为带 token 的轮询
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
+  const poll = async (): Promise<void> => {
+    if (stopped) return;
+    try {
+      const response = await fetch(`${KB_BASE_URL}/tasks/${taskId}`, { headers: authHeaders() });
+      if (response.ok) {
+        const payload = (await response.json()) as ApiResult<KbProgressEvent>;
+        const event = payload.data;
+        if (event) {
+          onEvent(event);
+          if (event.stage === 'done' || event.stage === 'failed') {
+            stopped = true;
+            onFinish(event);
+            return;
+          }
+        }
+      }
+    } catch {
+      // 单次轮询失败不终止，下一轮继续
     }
-  });
-  source.onerror = () => {
-    source.close();
+    if (!stopped) timer = setTimeout(() => void poll(), 1200);
   };
-  return () => source.close();
+
+  void poll();
+  return () => {
+    stopped = true;
+    if (timer) clearTimeout(timer);
+  };
 }

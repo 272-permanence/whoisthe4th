@@ -12,7 +12,7 @@
  *  - 账号锁定：连续 5 次密码错误 → 锁 15min（内存 Map）
  */
 import { Router, type NextFunction, type Request, type Response } from 'express';
-import { login, register, getUserById, recordLoginFail, recordLoginSuccess, getLockSnapshot } from '../services/authService.js';
+import { login, register, getUserById, recordLoginFail, recordLoginSuccess, getLockSnapshot, changePassword, bumpTokenVersion } from '../services/authService.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import { HttpError } from '../utils/httpError.js';
 import { ErrorCodeEnum } from '../constants/errorCodes.js';
@@ -169,6 +169,46 @@ router.get('/me', requireAuth, wrap(async (req: Request, res: Response) => {
   const user = await getUserById(req.user!.uid);
   if (!user) throw new HttpError(404, ErrorCodeEnum.INVALID_PARAM, '用户不存在');
   res.json({ code: 0, message: 'ok', data: user });
+}));
+
+/**
+ * POST /api/v1/auth/logout —— 主动登出：使当前用户已签发的 token 全部失效
+ */
+router.post('/logout', requireAuth, wrap(async (req: Request, res: Response) => {
+  bumpTokenVersion(req.user!.uid);
+  res.json({ code: 0, message: 'ok', data: null });
+}));
+
+/**
+ * PATCH /api/v1/auth/password —— 修改本人密码（需登录 + 校验旧密码）
+ * 外部通道账号（邮箱/手机/微信/统一认证/证书）password_hash 为空，不允许在此改密码
+ */
+router.patch('/password', requireAuth, wrap(async (req: Request, res: Response) => {
+  const { oldPassword, newPassword } = req.body ?? {};
+  if (typeof oldPassword !== 'string' || typeof newPassword !== 'string') {
+    throw new HttpError(400, ErrorCodeEnum.INVALID_PARAM, 'oldPassword / newPassword 必填');
+  }
+  if (newPassword.length < 6 || newPassword.length > 64) {
+    throw new HttpError(400, ErrorCodeEnum.INVALID_PARAM, '新密码长度需为 6-64 位');
+  }
+  if (newPassword === oldPassword) {
+    throw new HttpError(400, ErrorCodeEnum.INVALID_PARAM, '新密码不能与原密码相同');
+  }
+
+  const result = await changePassword(req.user!.uid, oldPassword, newPassword);
+  if ('error' in result) {
+    if (result.error === 'USER_NOT_FOUND') {
+      throw new HttpError(404, ErrorCodeEnum.INVALID_PARAM, '用户不存在');
+    }
+    if (result.error === 'NO_PASSWORD') {
+      throw new HttpError(400, ErrorCodeEnum.INVALID_PARAM, '该账号通过统一认证登录，未设置密码');
+    }
+    if (result.error === 'BAD_OLD_PASSWORD') {
+      throw new HttpError(400, ErrorCodeEnum.INVALID_PARAM, '原密码错误');
+    }
+    throw new HttpError(500, ErrorCodeEnum.INTERNAL_ERROR, '修改密码失败');
+  }
+  res.json({ code: 0, message: 'ok', data: null });
 }));
 
 /**

@@ -71,7 +71,9 @@ router.get('/', async (req: Request, res: Response) => {
 router.get('/suggest', async (req: Request, res: Response) => {
   if (!requireEs(res)) return;
   const q = typeof req.query.q === 'string' ? req.query.q : '';
-  const limit = Number(req.query.limit || 8);
+  // limit 必须夹紧，避免透传超大 size 直接打 ES
+  const rawLimit = Number(req.query.limit || 8);
+  const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 20) : 8;
   const kind = ['product', 'poi', 'lost'].includes(String(req.query.kind)) ? String(req.query.kind) : undefined;
   if (!q.trim()) {
     res.json({ code: 0, message: 'ok', data: [] });
@@ -88,7 +90,9 @@ router.get('/suggest', async (req: Request, res: Response) => {
 router.get('/deep', async (req: Request, res: Response) => {
   if (!requireEs(res)) return;
   const from = Number(req.query.from || 4100000);
-  const size = Number(req.query.size || 10);
+  const rawSize = Number(req.query.size || 10);
+  // size 夹紧，配合路由级限流避免深分页被当作 DoS 放大器
+  const size = Number.isFinite(rawSize) ? Math.min(Math.max(Math.trunc(rawSize), 1), 50) : 10;
   const mode = req.query.mode === 'after' ? 'after' : 'from';
   if (!Number.isFinite(from) || from < 0) {
     res.status(400).json({ code: 400, message: 'from 参数非法' });
@@ -168,8 +172,8 @@ router.post('/admin/seed', requireAuth, requireRole('admin'), (req: Request, res
   res.json({ code: 0, message: '已开始灌数', data: startSeedInBackground(count) });
 });
 
-/** 灌数进度 */
-router.get('/admin/seed/status', (_req: Request, res: Response) => {
+/** 灌数进度（admin，与 /admin/seed 同权限） */
+router.get('/admin/seed/status', requireAuth, requireRole('admin'), (_req: Request, res: Response) => {
   res.json({ code: 0, message: 'ok', data: seedStatus() });
 });
 

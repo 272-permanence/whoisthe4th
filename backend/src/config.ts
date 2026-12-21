@@ -6,6 +6,7 @@
  *              业务代码禁止硬编码端口、URL、超时时间等魔法值。
  */
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import { KB_EMBEDDING_DIMENSION } from './constants/kbConstants.js';
@@ -33,6 +34,27 @@ const DEFAULT_TTS_MOCK_SAMPLE_RATE = 24_000;
 const DEFAULT_JWT_SECRET = 'scenic-ai-dev-secret-change-in-production-2026';
 /** JWT 密钥最小字节数，低于该长度签名强度不足 */
 const MIN_JWT_SECRET_BYTES = 32;
+
+/** 未配置 JWT_SECRET 时，本次进程内生成的随机密钥（重启即失效） */
+let generatedJwtSecret: string | null = null;
+
+/**
+ * 解析 JWT 密钥
+ * @description 仍是仓库示例值时：
+ *              production → 原样返回，交给 checkSecurityConfig 拒绝启动；
+ *              其他环境 → 生成进程级随机密钥，避免任何人用公开默认密钥伪造 token
+ */
+function resolveJwtSecret(): string {
+  const configured = readText('JWT_SECRET', DEFAULT_JWT_SECRET);
+  if (configured !== DEFAULT_JWT_SECRET) return configured;
+  if (process.env.NODE_ENV === 'production') return configured;
+  if (!generatedJwtSecret) {
+    generatedJwtSecret = crypto.randomBytes(48).toString('hex');
+    // eslint-disable-next-line no-console
+    console.warn('[config] JWT_SECRET 未配置，已生成本次进程的随机密钥（重启后需重新登录）');
+  }
+  return generatedJwtSecret;
+}
 const DEFAULT_DASHSCOPE_MODEL = 'qwen-plus';
 /** DashScope OpenAI 兼容端点（中国区） */
 const DASHSCOPE_BASE_URL = 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions';
@@ -195,7 +217,7 @@ export const config = {
 
   // JWT 认证配置（成员C）
   jwt: {
-    secret: readText('JWT_SECRET', DEFAULT_JWT_SECRET),
+    secret: resolveJwtSecret(),
     expiresIn: readText('JWT_EXPIRES_IN', '7d')
   },
 
@@ -206,6 +228,13 @@ export const config = {
 
   // 统一身份认证（成员C）：默认全部为 mock 演示模式，无需外部资质
   unified: {
+    /**
+     * 演示免密入口总开关：sso mock-login / 微信 mock 扫码 / 证书 mock 上传
+     * 生产环境默认关闭，避免上线后残留免密后门
+     */
+    demo: {
+      enabled: readText('DEMO_AUTH_ENABLED', process.env.NODE_ENV === 'production' ? 'false' : 'true') === 'true'
+    },
     email: {
       /** mock：不真正发信，验证码直接返回前端演示；smtp：接入真实邮件服务 */
       provider: readText('EMAIL_PROVIDER', 'mock') as 'mock' | 'smtp',

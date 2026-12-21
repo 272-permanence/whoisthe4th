@@ -25,6 +25,12 @@ export const SENSITIVE_KEYS = [
   'cookie',      // Cookie 整体脱敏
   'apikey',      // API Key
   'signature',   // 签名
+  'captcha',     // 图形验证码（captchaCode）
+  'verifycode',  // 验证码变体
+  'devcode',     // 演示模式回显验证码
+  'smscode',     // 短信验证码
+  'emailcode',   // 邮箱验证码
+  'phonecode',   // 手机验证码
   'wx',          // 微信 openid 等
   'openid',      // 微信 openid
   'unionid',     // 微信 unionid

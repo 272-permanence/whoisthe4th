@@ -113,6 +113,8 @@ function resetSearch() {
 /** 联想候选：挂在 van-search 下方，不新增第二个搜索框 */
 const suggestions = ref<string[]>([]);
 let suggestTimer: ReturnType<typeof setTimeout> | null = null;
+/** 联想请求序号：只接受最后一次请求的响应，避免旧结果覆盖新结果 */
+let suggestSeq = 0;
 
 /** 输入变化：清空时恢复原列表，有内容时防抖取联想词 */
 watch(keyword, (value) => {
@@ -120,15 +122,19 @@ watch(keyword, (value) => {
   const q = value.trim();
   if (!q) {
     suggestions.value = [];
+    suggestSeq += 1;
     if (searchResult.value) resetSearch();
     return;
   }
   suggestTimer = setTimeout(() => {
+    const seq = ++suggestSeq;
     suggestApi(q, 8, 'product')
       .then((list) => {
+        if (seq !== suggestSeq) return;
         suggestions.value = list.filter((item) => item && item !== q).slice(0, 8);
       })
       .catch(() => {
+        if (seq !== suggestSeq) return;
         suggestions.value = [];
       });
   }, 200);
@@ -268,6 +274,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  if (suggestTimer) clearTimeout(suggestTimer);
   const durationSec = (Date.now() - pageStartAt.value) / 1000;
   trackDwell('shop-list', 'page', durationSec, {
     page: 'list',

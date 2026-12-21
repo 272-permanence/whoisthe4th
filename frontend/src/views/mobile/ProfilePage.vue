@@ -5,10 +5,11 @@
  * @author 第八组（成员D + 成员C）
  * @date 2026-11-25（2026-12-01 双端视觉改版）
  */
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { showToast, showConfirmDialog } from 'vant';
 import { useUserStore } from '../../stores/user';
+import { changePasswordApi } from '../../api/auth';
 
 const router = useRouter();
 const userStore = useUserStore();
@@ -73,6 +74,13 @@ const menuGroups = computed<MenuGroup[]>(() => [
     ],
   },
   {
+    title: '账号安全',
+    hidden: !userStore.isLoggedIn,
+    items: [
+      { icon: 'lock', label: '修改密码', desc: '定期更换更安全', onClick: openPasswordDialog },
+    ],
+  },
+  {
     title: '账号',
     items: [
       {
@@ -88,6 +96,55 @@ const menuGroups = computed<MenuGroup[]>(() => [
     ],
   },
 ]);
+
+// ========================== 修改密码 ==========================
+const pwdVisible = ref(false);
+const oldPassword = ref('');
+const newPassword = ref('');
+const confirmPassword = ref('');
+const pwdLoading = ref(false);
+
+function openPasswordDialog(): void {
+  oldPassword.value = '';
+  newPassword.value = '';
+  confirmPassword.value = '';
+  pwdVisible.value = true;
+}
+
+async function submitPassword(): Promise<void> {
+  if (!oldPassword.value) {
+    showToast('请输入原密码');
+    return;
+  }
+  if (newPassword.value.length < 6) {
+    showToast('新密码至少 6 位');
+    return;
+  }
+  if (newPassword.value !== confirmPassword.value) {
+    showToast('两次输入的新密码不一致');
+    return;
+  }
+  if (newPassword.value === oldPassword.value) {
+    showToast('新密码不能与原密码相同');
+    return;
+  }
+
+  pwdLoading.value = true;
+  try {
+    await changePasswordApi(oldPassword.value, newPassword.value);
+    pwdVisible.value = false;
+    showToast({ message: '密码已修改，请重新登录', position: 'top' });
+    // 改密后清掉本地登录态，强制用新密码重新登录
+    setTimeout(() => {
+      userStore.logout();
+      router.replace({ name: 'login', query: { redirect: '/profile' } });
+    }, 600);
+  } catch (err: unknown) {
+    showToast({ message: err instanceof Error ? err.message : '修改失败', position: 'top' });
+  } finally {
+    pwdLoading.value = false;
+  }
+}
 
 async function doLogout() {
   try {
@@ -196,6 +253,48 @@ async function doLogout() {
     </div>
 
     <p class="page-footer">景区导览 AI · 第八组 · v1.0</p>
+
+    <!-- 修改密码弹层 -->
+    <van-popup v-model:show="pwdVisible" position="bottom" round closeable class="pwd-popup">
+      <div class="pwd-panel">
+        <h2 class="pwd-title">修改密码</h2>
+        <p class="pwd-sub">修改成功后需要用新密码重新登录</p>
+        <van-cell-group inset class="pwd-fields">
+          <van-field
+            v-model="oldPassword"
+            type="password"
+            label="原密码"
+            placeholder="请输入当前登录密码"
+            autocomplete="current-password"
+          />
+          <van-field
+            v-model="newPassword"
+            type="password"
+            label="新密码"
+            placeholder="6-64 位"
+            autocomplete="new-password"
+          />
+          <van-field
+            v-model="confirmPassword"
+            type="password"
+            label="确认新密码"
+            placeholder="再次输入新密码"
+            autocomplete="new-password"
+          />
+        </van-cell-group>
+        <van-button
+          class="pwd-submit"
+          type="primary"
+          round
+          block
+          :loading="pwdLoading"
+          loading-text="提交中..."
+          @click="submitPassword"
+        >
+          确认修改
+        </van-button>
+      </div>
+    </van-popup>
   </div>
 </template>
 
@@ -339,6 +438,33 @@ async function doLogout() {
   font-size: 11px;
   color: var(--color-text-3);
   margin-top: 28px;
+}
+
+/* ============ 修改密码弹层 ============ */
+.pwd-popup {
+  max-height: 82vh;
+}
+.pwd-panel {
+  padding: 22px 0 26px;
+}
+.pwd-title {
+  font-family: var(--font-serif);
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--color-text);
+  margin: 0 20px 4px;
+}
+.pwd-sub {
+  font-size: 12px;
+  color: var(--color-text-3);
+  margin: 0 20px 16px;
+}
+.pwd-fields {
+  margin-bottom: 18px;
+}
+.pwd-submit {
+  width: calc(100% - 40px);
+  margin: 0 20px;
 }
 
 /* ============ 桌面 ============ */

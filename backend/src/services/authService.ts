@@ -48,6 +48,20 @@ export interface JwtPayload {
   uid: number;
   username: string;
   role: UserRole;
+  /** token 版本号：改密 / 改角色 / 主动登出后自增，旧 token 立即失效 */
+  v?: number;
+}
+
+/** 内存态 token 版本（重启清零；演示够用，正式可落 DB） */
+const tokenVersions = new Map<number, number>();
+
+export function getTokenVersion(uid: number): number {
+  return tokenVersions.get(uid) ?? 0;
+}
+
+/** 使某用户已签发的 token 全部失效 */
+export function bumpTokenVersion(uid: number): void {
+  tokenVersions.set(uid, getTokenVersion(uid) + 1);
 }
 
 /** 外部身份绑定的列也暴露出来（供统一认证路由使用） */
@@ -57,8 +71,10 @@ export type UserRecord = AdminUser;
 export type SafeUser = Omit<UserRecord, 'password_hash' | 'wechat_openid' | 'sso_uid' | 'cert_fingerprint'>;
 
 export function signToken(payload: JwtPayload): string {
+  // 版本号随 token 一起签发：服务端改密 / 降权 / 登出后，旧 token 会被中间件判为失效
+  const versioned: JwtPayload = { ...payload, v: getTokenVersion(payload.uid) };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return (jwt.sign as any)(payload, config.jwt.secret, { expiresIn: config.jwt.expiresIn });
+  return (jwt.sign as any)(versioned, config.jwt.secret, { expiresIn: config.jwt.expiresIn });
 }
 
 export function verifyToken(token: string): JwtPayload {
@@ -208,12 +224,34 @@ export async function updateUser(
   uid: number,
   fields: { nickname?: string; role?: UserRole; status?: UserStatus }
 ): Promise<boolean> {
-  return updateAdminUser(uid, fields);
+  const done = await updateAdminUser(uid, fields);
+  // 角色 / 状态变更后立即失效旧 token，避免降权用户继续用旧 token 操作
+  if (done && (fields.role !== undefined || fields.status !== undefined)) bumpTokenVersion(uid);
+  return done;
 }
 
 export async function resetUserPassword(uid: number, newPassword: string): Promise<boolean> {
   const hash = bcrypt.hashSync(newPassword, 10);
   return updateAdminUserPassword(uid, hash);
+}
+
+/**
+ * 修改本人密码：先校验旧密码再重新哈希
+ * @returns { ok: true } 或错误标记：USER_NOT_FOUND / NO_PASSWORD / BAD_OLD_PASSWORD / UPDATE_FAILED
+ */
+export async function changePassword(
+  uid: number,
+  oldPassword: string,
+  newPassword: string
+): Promise<{ ok: true } | { error: string }> {
+  const user = await findUserById(uid);
+  if (!user) return { error: 'USER_NOT_FOUND' };
+  // 统一认证 / 邮箱 / 手机等外部通道账号的 password_hash 为空串，不走密码通道
+  if (!user.password_hash) return { error: 'NO_PASSWORD' };
+  if (!bcrypt.compareSync(oldPassword, user.password_hash)) return { error: 'BAD_OLD_PASSWORD' };
+  const done = await updateAdminUserPassword(uid, bcrypt.hashSync(newPassword, 10));
+  if (done) bumpTokenVersion(uid);
+  return done ? { ok: true } : { error: 'UPDATE_FAILED' };
 }
 
 // ========================== 统一认证：外部通道登录 ==========================
