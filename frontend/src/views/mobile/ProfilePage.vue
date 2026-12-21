@@ -37,6 +37,7 @@ interface MenuItem {
 }
 
 interface MenuGroup {
+  key: 'services' | 'news' | 'security' | 'help' | 'admin' | 'account';
   title: string;
   hidden?: boolean;
   items: MenuItem[];
@@ -44,6 +45,7 @@ interface MenuGroup {
 
 const menuGroups = computed<MenuGroup[]>(() => [
   {
+    key: 'services',
     title: '我的服务',
     items: [
       { icon: 'shop-o', label: '文创商城', desc: '景区周边好物', onClick: () => router.push('/products') },
@@ -53,12 +55,14 @@ const menuGroups = computed<MenuGroup[]>(() => [
     ],
   },
   {
+    key: 'news',
     title: '景区资讯',
     items: [
       { icon: 'volume-o', label: '景区公告', desc: '最新通知与活动', onClick: () => router.push('/announcements') },
     ],
   },
   {
+    key: 'admin',
     title: '管理',
     hidden: !isAdmin.value,
     items: [
@@ -66,6 +70,7 @@ const menuGroups = computed<MenuGroup[]>(() => [
     ],
   },
   {
+    key: 'help',
     title: '帮助与设置',
     items: [
       { icon: 'contact', label: '在线客服', desc: '7×24 小时', onClick: () => router.push(isAdmin.value ? '/admin/cs' : '/cs') },
@@ -73,6 +78,7 @@ const menuGroups = computed<MenuGroup[]>(() => [
     ],
   },
   {
+    key: 'security',
     title: '账号安全',
     hidden: !userStore.isLoggedIn,
     items: [
@@ -80,6 +86,7 @@ const menuGroups = computed<MenuGroup[]>(() => [
     ],
   },
   {
+    key: 'account',
     title: '账号',
     items: [
       {
@@ -94,6 +101,14 @@ const menuGroups = computed<MenuGroup[]>(() => [
       },
     ],
   },
+]);
+
+/** 桌面端两列分组：左列「我的服务 / 景区资讯」，右列「账号安全 / 帮助与设置 / 管理 / 账号」 */
+const leftGroupKeys: MenuGroup['key'][] = ['services', 'news'];
+const rightGroupKeys: MenuGroup['key'][] = ['security', 'help', 'admin', 'account'];
+const menuColumns = computed(() => [
+  menuGroups.value.filter((g) => leftGroupKeys.includes(g.key)),
+  menuGroups.value.filter((g) => rightGroupKeys.includes(g.key)),
 ]);
 
 // ========================== 修改密码 ==========================
@@ -225,30 +240,32 @@ async function doLogout() {
       </div>
     </div>
 
-    <!-- 菜单分组 -->
+    <!-- 菜单分组：移动端单列（.menu-col display:contents），桌面端两列各自纵向堆叠 -->
     <div class="menu-grid">
-      <section
-        v-for="group in menuGroups"
-        :key="group.title"
-        v-show="!group.hidden"
-        :class="['menu-section', { 'menu-section--account': group.title === '账号' }]"
-      >
-        <van-cell-group inset class="menu-group">
-          <template #title>
-            <span class="menu-title">{{ group.title }}</span>
-          </template>
-          <van-cell
-            v-for="item in group.items"
-            :key="item.label"
-            :title="item.label"
-            :icon="item.icon"
-            :value="item.desc || undefined"
-            is-link
-            :class="{ 'cell-danger': (item as { danger?: boolean }).danger }"
-            @click="item.onClick"
-          />
-        </van-cell-group>
-      </section>
+      <div v-for="(col, colIdx) in menuColumns" :key="colIdx" class="menu-col">
+        <section
+          v-for="group in col"
+          :key="group.key"
+          v-show="!group.hidden"
+          :class="['menu-section', `menu-section--${group.key}`]"
+        >
+          <van-cell-group inset class="menu-group">
+            <template #title>
+              <span class="menu-title">{{ group.title }}</span>
+            </template>
+            <van-cell
+              v-for="item in group.items"
+              :key="item.label"
+              :title="item.label"
+              :icon="item.icon"
+              :value="item.desc || undefined"
+              is-link
+              :class="{ 'cell-danger': (item as { danger?: boolean }).danger }"
+              @click="item.onClick"
+            />
+          </van-cell-group>
+        </section>
+      </div>
     </div>
 
     <p class="page-footer">景区导览 AI · 第八组 · v1.0</p>
@@ -397,6 +414,11 @@ async function doLogout() {
   grid-template-columns: 1fr;
   gap: 14px;
   padding: 16px 12px 0;
+}
+
+/* 移动端让两列容器"透明"，分组仍按单列依次排列 */
+.menu-col {
+  display: contents;
 }
 
 .menu-section {
@@ -556,15 +578,17 @@ async function doLogout() {
 
   .menu-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 22px 24px;
+    gap: 24px;
     padding: 0;
     align-items: start;
   }
-  /* 桌面端重排：第一行「我的服务 / 帮助与设置」，第二行「景区资讯 / 管理」，两列高度更均衡 */
-  .menu-section:nth-child(1) { order: 1; }
-  .menu-section:nth-child(4) { order: 2; }
-  .menu-section:nth-child(2) { order: 3; }
-  .menu-section:nth-child(3) { order: 4; }
+  /* 桌面端两列各自纵向堆叠，互不拉高，不会出现大块空白 */
+  .menu-col {
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+    min-width: 0;
+  }
   .menu-section :deep(.van-cell) {
     padding: 15px 18px;
   }

@@ -293,6 +293,23 @@ function goPublish() {
   router.push('/lost-found/publish');
 }
 
+/**
+ * 操作成功后同步本地已加载数据。
+ * 搜索态卡片来自 ES 结果快照（esResult + searchBase），不会随 loadList 刷新，
+ * 必须同步更新 searchBase，否则要手动刷新页面才能看到状态变化/删除结果。
+ * patch 为 null 表示删除该记录。
+ */
+function syncLocalItem(id: number, patch: Partial<LostFoundItem> | null) {
+  if (patch === null) {
+    list.value = list.value.filter((it) => it.id !== id);
+    searchBase.value = searchBase.value.filter((it) => it.id !== id);
+    return;
+  }
+  const apply = (it: LostFoundItem) => (it.id === id ? { ...it, ...patch } : it);
+  list.value = list.value.map(apply);
+  searchBase.value = searchBase.value.map(apply);
+}
+
 // 详情 / 状态操作
 async function markResolved(item: LostFoundItem) {
   try {
@@ -305,8 +322,9 @@ async function markResolved(item: LostFoundItem) {
   }
   try {
     await updateLostFoundStatus(item.id, 'resolved');
+    syncLocalItem(item.id, { status: 'resolved' });
     showToast('已标记为解决');
-    loadList(true);
+    if (!esResult.value) loadList(true);
   } catch (err: unknown) {
     showToast(err instanceof Error ? err.message : '标记失败，请稍后重试');
   }
@@ -323,8 +341,9 @@ async function doDelete(item: LostFoundItem) {
   }
   try {
     await deleteLostFound(item.id);
+    syncLocalItem(item.id, null);
     showToast('已删除');
-    loadList(true);
+    if (!esResult.value) loadList(true);
   } catch (err: unknown) {
     showToast(err instanceof Error ? err.message : '删除失败，请稍后重试');
   }
