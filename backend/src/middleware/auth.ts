@@ -5,7 +5,7 @@
  * @change 新增账号锁定检查 + 用户 disabled 状态实时校验
  */
 import type { Request, Response, NextFunction } from 'express';
-import { verifyToken, type JwtPayload, isAccountLocked, getUserById } from '../services/authService.js';
+import { verifyToken, type JwtPayload, isAccountLocked, getUserById, getTokenVersion } from '../services/authService.js';
 import { HttpError } from '../utils/httpError.js';
 import { ErrorCodeEnum } from '../constants/errorCodes.js';
 
@@ -63,7 +63,14 @@ export async function authMiddleware(req: Request, _res: Response, next: NextFun
         return;
       }
 
-      req.user = payload;
+      // token 版本校验：改密 / 改角色 / 主动登出后，旧 token 立即失效
+      if ((payload.v ?? 0) !== getTokenVersion(payload.uid)) {
+        next();
+        return;
+      }
+
+      // 角色以数据库实时值为准，避免管理员降权后旧 token 仍带 admin 权限
+      req.user = { ...payload, role: fresh.role };
     } catch {
       // token 无效时放行，交由 requireAuth 统一抛出 401
     }
@@ -86,7 +93,12 @@ export function requireAuth(req: Request, _res: Response, next: NextFunction): v
       throw new HttpError(401, ErrorCodeEnum.UNAUTHORIZED, '缺少 Authorization: Bearer <token>');
     }
     try {
-      req.user = verifyToken(header.slice(7));
+      const payload = verifyToken(header.slice(7));
+      // 兜底路径同样校验版本号，避免绕过 authMiddleware 的版本检查
+      if ((payload.v ?? 0) !== getTokenVersion(payload.uid)) {
+        throw new Error('token 已失效');
+      }
+      req.user = payload;
     } catch {
       throw new HttpError(401, ErrorCodeEnum.UNAUTHORIZED, 'token 无效或已过期');
     }

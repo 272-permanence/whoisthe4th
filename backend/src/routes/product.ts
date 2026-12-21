@@ -98,6 +98,21 @@ router.put('/:id', requireRole('admin'), async (req: Request, res: Response) => 
     return;
   }
   const body = (req.body ?? {}) as Partial<ProductInput>;
+  // 价格 / 库存合法性：拒绝负数、NaN、非整数库存，避免脏数据进库和前端展示异常
+  if (body.price !== undefined) {
+    const price = Number(body.price);
+    if (!Number.isFinite(price) || price < 0 || price > 1_000_000) {
+      res.status(400).json({ code: ErrorCodeEnum.INVALID_PARAM, message: '价格必须为 0-1000000 之间的数字' });
+      return;
+    }
+  }
+  if (body.stock !== undefined) {
+    const stock = Number(body.stock);
+    if (!Number.isInteger(stock) || stock < 0 || stock > 10_000_000) {
+      res.status(400).json({ code: ErrorCodeEnum.INVALID_PARAM, message: '库存必须为 0-10000000 之间的整数' });
+      return;
+    }
+  }
   try {
     const changed = await updateProduct(id, body);
     if (changed === 0) {

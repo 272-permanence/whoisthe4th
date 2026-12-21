@@ -228,6 +228,9 @@ router.post('/sso/consume', ssoConsumeLimiter, loginFailIpLimiter, wrap(async (r
 
 /** POST /api/v1/auth/sso/mock-login —— 保留兼容（某些地方可能还在调） */
 router.post('/sso/mock-login', ssoConsumeLimiter, loginFailIpLimiter, wrap(async (req, res) => {
+  if (!config.unified.demo.enabled) {
+    throw new HttpError(403, ErrorCodeEnum.FORBIDDEN, '演示免密入口已关闭（DEMO_AUTH_ENABLED=false）');
+  }
   const { ticket } = req.body ?? {};
   const ip = realIp(req);
   if (ticket) {
@@ -266,12 +269,18 @@ router.get('/wechat/qr/:sceneId', certLoginLimiter, (req, res) => {
 
 /** POST /api/v1/auth/wechat/qr/:sceneId/mock-scan —— mock：模拟扫码 */
 router.post('/wechat/qr/:sceneId/mock-scan', certLoginLimiter, (req, res) => {
+  if (!config.unified.demo.enabled) {
+    throw new HttpError(403, ErrorCodeEnum.FORBIDDEN, '演示免密入口已关闭（DEMO_AUTH_ENABLED=false）');
+  }
   simulateWechatScan(req.params.sceneId);
   ok(res, { status: 'scanned' });
 });
 
 /** POST /api/v1/auth/wechat/qr/:sceneId/mock-confirm —— mock：模拟确认登录 */
 router.post('/wechat/qr/:sceneId/mock-confirm', certLoginLimiter, loginFailIpLimiter, wrap(async (req, res) => {
+  if (!config.unified.demo.enabled) {
+    throw new HttpError(403, ErrorCodeEnum.FORBIDDEN, '演示免密入口已关闭（DEMO_AUTH_ENABLED=false）');
+  }
   const state = getWechatQrStatus(req.params.sceneId);
   const confirmed = await simulateWechatConfirm(req.params.sceneId);
   if (confirmed && !('error' in confirmed)) {
@@ -292,6 +301,9 @@ router.post('/wechat/qr/:sceneId/mock-confirm', certLoginLimiter, loginFailIpLim
  * 电脑端前端轮询看到 confirmed + login → 跳转首页
  */
 router.get('/wechat/scan', wrap(async (req, res) => {
+  if (!config.unified.demo.enabled) {
+    throw new HttpError(403, ErrorCodeEnum.FORBIDDEN, '演示免密入口已关闭（DEMO_AUTH_ENABLED=false）');
+  }
   const sceneId = String(req.query.sceneId ?? '');
   if (!sceneId.startsWith('qr_')) {
     res.type('html').send(wechatScanHtml('❌ 无效的二维码参数，请重新扫描', false));
@@ -373,6 +385,9 @@ const certUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize:
 
 /** POST /api/v1/auth/cert/login（multipart/form-data，字段名 cert） */
 router.post('/cert/login', certLoginLimiter, loginFailIpLimiter, certUpload.single('cert'), wrap(async (req, res) => {
+  if (!config.unified.demo.enabled) {
+    throw new HttpError(403, ErrorCodeEnum.FORBIDDEN, '演示免密入口已关闭（DEMO_AUTH_ENABLED=false）');
+  }
   const ip = realIp(req);
   if (!req.file) throw new HttpError(400, ErrorCodeEnum.INVALID_PARAM, '请上传证书文件（multipart 字段 cert）');
   const login = await loginByCertificate(req.file);

@@ -5,9 +5,26 @@
  */
 import { Router, type Request, type Response } from 'express';
 import express from 'express';
+import { config } from '../config.js';
 import { authenticate, issueTicket, consumeTicket } from '../services/ssoPlatform.js';
 
 const router = Router();
+
+/**
+ * service 白名单：回调地址必须是本站前端，防止开放重定向
+ * 允许 config.cors.origins 中的来源，以及 localhost / 127.0.0.1 的任意端口（本地开发）
+ */
+function isAllowedService(service: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(service);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+  if (config.cors.origins.includes(url.origin)) return true;
+  return url.hostname === 'localhost' || url.hostname === '127.0.0.1';
+}
 
 // SSO 平台同时支持浏览器原生表单（urlencoded）和 fetch JSON 提交
 router.use(express.urlencoded({ extended: true }));
@@ -68,6 +85,10 @@ router.get('/login', (req: Request, res: Response) => {
     res.status(400).send('缺少 service 参数');
     return;
   }
+  if (!isAllowedService(service)) {
+    res.status(400).send('service 非法：只允许回调到本站前端地址');
+    return;
+  }
   res.type('html').send(loginPageHtml(service));
 });
 
@@ -81,6 +102,10 @@ router.post('/login', (req: Request, res: Response) => {
 
   if (!sid || !password || !service) {
     res.type('html').status(400).send(loginPageHtml(service, '参数不完整'));
+    return;
+  }
+  if (!isAllowedService(service)) {
+    res.type('html').status(400).send('service 非法：只允许回调到本站前端地址');
     return;
   }
 

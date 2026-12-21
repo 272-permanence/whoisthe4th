@@ -5,10 +5,11 @@
  * @author 第八组（成员D + 成员C）
  * @date 2026-11-25（2026-12-01 双端视觉改版）
  */
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { showToast, showConfirmDialog } from 'vant';
 import { useUserStore } from '../../stores/user';
+import { changePasswordApi } from '../../api/auth';
 
 const router = useRouter();
 const userStore = useUserStore();
@@ -55,7 +56,6 @@ const menuGroups = computed<MenuGroup[]>(() => [
     title: '景区资讯',
     items: [
       { icon: 'volume-o', label: '景区公告', desc: '最新通知与活动', onClick: () => router.push('/announcements') },
-      { icon: 'records', label: '景点文案', desc: '景点故事与介绍', onClick: () => router.push('/scenic-articles') },
     ],
   },
   {
@@ -70,6 +70,13 @@ const menuGroups = computed<MenuGroup[]>(() => [
     items: [
       { icon: 'contact', label: '在线客服', desc: '7×24 小时', onClick: () => router.push(isAdmin.value ? '/admin/cs' : '/cs') },
       { icon: 'question-o', label: '关于景区 AI', desc: '', onClick: () => showToast('v1.0 · 第八组课程项目') },
+    ],
+  },
+  {
+    title: '账号安全',
+    hidden: !userStore.isLoggedIn,
+    items: [
+      { icon: 'lock', label: '修改密码', desc: '定期更换更安全', onClick: openPasswordDialog },
     ],
   },
   {
@@ -88,6 +95,55 @@ const menuGroups = computed<MenuGroup[]>(() => [
     ],
   },
 ]);
+
+// ========================== 修改密码 ==========================
+const pwdVisible = ref(false);
+const oldPassword = ref('');
+const newPassword = ref('');
+const confirmPassword = ref('');
+const pwdLoading = ref(false);
+
+function openPasswordDialog(): void {
+  oldPassword.value = '';
+  newPassword.value = '';
+  confirmPassword.value = '';
+  pwdVisible.value = true;
+}
+
+async function submitPassword(): Promise<void> {
+  if (!oldPassword.value) {
+    showToast('请输入原密码');
+    return;
+  }
+  if (newPassword.value.length < 6) {
+    showToast('新密码至少 6 位');
+    return;
+  }
+  if (newPassword.value !== confirmPassword.value) {
+    showToast('两次输入的新密码不一致');
+    return;
+  }
+  if (newPassword.value === oldPassword.value) {
+    showToast('新密码不能与原密码相同');
+    return;
+  }
+
+  pwdLoading.value = true;
+  try {
+    await changePasswordApi(oldPassword.value, newPassword.value);
+    pwdVisible.value = false;
+    showToast({ message: '密码已修改，请重新登录', position: 'top' });
+    // 改密后清掉本地登录态，强制用新密码重新登录
+    setTimeout(() => {
+      userStore.logout();
+      router.replace({ name: 'login', query: { redirect: '/profile' } });
+    }, 600);
+  } catch (err: unknown) {
+    showToast({ message: err instanceof Error ? err.message : '修改失败', position: 'top' });
+  } finally {
+    pwdLoading.value = false;
+  }
+}
 
 async function doLogout() {
   try {
@@ -196,6 +252,48 @@ async function doLogout() {
     </div>
 
     <p class="page-footer">景区导览 AI · 第八组 · v1.0</p>
+
+    <!-- 修改密码弹层 -->
+    <van-popup v-model:show="pwdVisible" position="bottom" round closeable class="pwd-popup">
+      <div class="pwd-panel">
+        <h2 class="pwd-title">修改密码</h2>
+        <p class="pwd-sub">修改成功后需要用新密码重新登录</p>
+        <van-cell-group inset class="pwd-fields">
+          <van-field
+            v-model="oldPassword"
+            type="password"
+            label="原密码"
+            placeholder="请输入当前登录密码"
+            autocomplete="current-password"
+          />
+          <van-field
+            v-model="newPassword"
+            type="password"
+            label="新密码"
+            placeholder="6-64 位"
+            autocomplete="new-password"
+          />
+          <van-field
+            v-model="confirmPassword"
+            type="password"
+            label="确认新密码"
+            placeholder="再次输入新密码"
+            autocomplete="new-password"
+          />
+        </van-cell-group>
+        <van-button
+          class="pwd-submit"
+          type="primary"
+          round
+          block
+          :loading="pwdLoading"
+          loading-text="提交中..."
+          @click="submitPassword"
+        >
+          确认修改
+        </van-button>
+      </div>
+    </van-popup>
   </div>
 </template>
 
@@ -310,21 +408,43 @@ async function doLogout() {
 .menu-group {
   margin: 0;
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
+  border-radius: 10px;
   overflow: hidden;
   background: var(--color-surface);
+  box-shadow: 0 1px 2px rgba(47, 79, 62, 0.04);
 }
 
 /* Vant inset 组标题是卡片的兄弟节点，压缩默认留白 */
 .menu-section :deep(.van-cell-group__title--inset) {
-  padding: 0 4px 6px;
+  padding: 0 4px 8px;
 }
 
 .menu-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   font-size: 12px;
   font-weight: 600;
   color: var(--color-text-2);
-  letter-spacing: 0.5px;
+  letter-spacing: 1px;
+}
+
+.menu-title::before {
+  content: '';
+  width: 3px;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--color-primary);
+}
+
+.menu-section :deep(.van-cell) {
+  padding-top: 13px;
+  padding-bottom: 13px;
+  transition: background 0.15s;
+}
+
+.menu-section :deep(.van-cell:hover) {
+  background: rgba(82, 111, 97, 0.05);
 }
 
 .cell-danger {
@@ -341,21 +461,49 @@ async function doLogout() {
   margin-top: 28px;
 }
 
+/* ============ 修改密码弹层 ============ */
+.pwd-popup {
+  max-height: 82vh;
+}
+.pwd-panel {
+  padding: 22px 0 26px;
+}
+.pwd-title {
+  font-family: var(--font-serif);
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--color-text);
+  margin: 0 20px 4px;
+}
+.pwd-sub {
+  font-size: 12px;
+  color: var(--color-text-3);
+  margin: 0 20px 16px;
+}
+.pwd-fields {
+  margin-bottom: 18px;
+}
+.pwd-submit {
+  width: calc(100% - 40px);
+  margin: 0 20px;
+}
+
 /* ============ 桌面 ============ */
 @media (min-width: 960px) {
   .profile-page {
     display: grid;
-    grid-template-columns: 320px minmax(0, 1fr);
-    gap: 24px;
+    grid-template-columns: 300px minmax(0, 1fr);
+    gap: 28px;
     align-items: start;
-    padding-bottom: 40px;
+    padding-bottom: 48px;
   }
 
   .user-card {
     position: sticky;
     top: 88px;
-    border-radius: var(--radius-md);
-    padding: 36px 32px 30px;
+    border-radius: 12px;
+    padding: 36px 30px 28px;
+    box-shadow: 0 10px 30px rgba(47, 79, 62, 0.18);
   }
   .card-content {
     flex-direction: column;
@@ -403,10 +551,21 @@ async function doLogout() {
   }
 
   .menu-grid {
-    grid-template-columns: 1fr 1fr;
-    gap: 20px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 22px 24px;
     padding: 0;
     align-items: start;
+  }
+  /* 桌面端重排：第一行「我的服务 / 帮助与设置」，第二行「景区资讯 / 管理」，两列高度更均衡 */
+  .menu-section:nth-child(1) { order: 1; }
+  .menu-section:nth-child(4) { order: 2; }
+  .menu-section:nth-child(2) { order: 3; }
+  .menu-section:nth-child(3) { order: 4; }
+  .menu-section :deep(.van-cell) {
+    padding: 15px 18px;
+  }
+  .menu-section :deep(.van-cell__title) {
+    font-size: 14px;
   }
   /* 账号操作已在左侧用户卡中，菜单区不再重复 */
   .menu-section--account {

@@ -516,6 +516,8 @@ onMounted(async () => {
 onUnmounted(() => {
   stopQrPolling();
   if (countdownTimer) clearInterval(countdownTimer);
+  if (phoneCountdownTimer) clearInterval(phoneCountdownTimer);
+  if (checkTimer) clearTimeout(checkTimer);
 });
 </script>
 

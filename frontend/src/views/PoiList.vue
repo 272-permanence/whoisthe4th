@@ -134,6 +134,8 @@ watch(keyword, (value) => {
 /** 联想候选：挂在原搜索框下方，不新增第二个输入框 */
 const suggestions = ref<string[]>([]);
 let suggestTimer: ReturnType<typeof setTimeout> | null = null;
+/** 联想请求序号：只接受最后一次请求的响应，避免旧结果覆盖新结果 */
+let suggestSeq = 0;
 
 /** 输入时防抖请求联想词（200ms，避免每敲一个字都打 ES） */
 function onKeywordInput(): void {
@@ -141,14 +143,18 @@ function onKeywordInput(): void {
   const q = keyword.value.trim();
   if (!q) {
     suggestions.value = [];
+    suggestSeq += 1;
     return;
   }
   suggestTimer = setTimeout(() => {
+    const seq = ++suggestSeq;
     suggestApi(q, 8, 'poi')
       .then((list) => {
+        if (seq !== suggestSeq) return;
         suggestions.value = list.filter((item) => item && item !== q).slice(0, 8);
       })
       .catch(() => {
+        if (seq !== suggestSeq) return;
         suggestions.value = [];
       });
   }, 200);
@@ -217,6 +223,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  if (suggestTimer) clearTimeout(suggestTimer);
   const durationSec = (Date.now() - pageStartAt.value) / 1000;
   trackDwell('poi-list', 'page', durationSec, {
     page: 'poi',

@@ -128,12 +128,16 @@ app.use((_req, res, next) => {
  * 只放行 10.x / 172.16-31.x / 192.168.x / localhost / 127.0.0.1
  */
 function isPrivateLanOrigin(origin: string): boolean {
-  let host: string;
+  let url: URL;
   try {
-    host = new URL(origin).hostname;
+    url = new URL(origin);
   } catch {
     return false;
   }
+  const host = url.hostname;
+  // 端口也收窄到前端 dev / preview 常用端口，避免任意局域网站点带凭证访问
+  const port = url.port || (url.protocol === 'https:' ? '443' : '80');
+  if (!['5173', '4173', '80', '443'].includes(port)) return false;
   return (
     host === 'localhost' ||
     host === '127.0.0.1' ||
