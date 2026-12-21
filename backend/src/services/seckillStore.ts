@@ -211,6 +211,26 @@ export async function addSeckillSold(productId: number, quantity: number): Promi
   );
 }
 
+/** 演示活动：表为空时自动补一场，保证任何一台机器拉代码启动后前台就能看到秒杀 */
+export async function ensureSeckillDemo(): Promise<void> {
+  await ensureSeckillTable();
+  const [row] = await executeReadMaster<Array<{ total: number | string }>>(
+    'SELECT COUNT(*) AS total FROM product_seckill'
+  );
+  if (Number(row?.total ?? 0) > 0) return;
+  const result = await executeWrite<ResultSetHeader>(
+    `INSERT INTO product_seckill (product_id, seckill_price, start_time, end_time, limit_per_user, quota, status)
+     SELECT p.id, ROUND(p.price * 0.55, 2), NOW(), DATE_ADD(NOW(), INTERVAL 7 DAY), 2, 50, 1
+       FROM product p
+      WHERE p.status = 1 AND p.price > 0
+      ORDER BY p.price DESC
+      LIMIT 1`
+  );
+  if (result.affectedRows > 0) {
+    log.INFO('秒杀演示活动已自动创建（表为空，取价格最高的在售商品 5.5 折，7 天有效）');
+  }
+}
+
 /** 新建活动：同一商品同一时间段只允许存在一条活动，避免前台展示歧义 */
 export async function createSeckill(input: SeckillInput): Promise<number> {
   await ensureSeckillTable();

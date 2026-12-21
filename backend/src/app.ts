@@ -102,6 +102,7 @@ import { initUserProfileTable } from './analytics/profileService.js';
 import { initTables as initLostFoundTables } from './lostFound/db.js';
 import { initTables as initLogTables } from './services/logService.js';
 import { syncAdminAccountsFromMysql } from './services/authService.js';
+import { ensureSeckillDemo } from './services/seckillStore.js';
 import { startLogQueueConsumer, stopLogQueueConsumer } from './services/logQueue.js';
 import { initRedis, closeRedis } from './common/redis.js';
 import { startJobScheduler, stopJobScheduler } from './jobs/scheduler.js';
@@ -273,6 +274,13 @@ async function bootstrap(): Promise<void> {
       await initCsTables();
     } catch (e) {
       log.WARN(`客服会话表初始化跳过（MySQL 不可用，退化为纯内存）: ${String(e)}`);
+    }
+
+    // 秒杀表：建表 + 表为空时自动补一场演示活动，保证任何一台机器启动后前台都能看到秒杀
+    try {
+      await ensureSeckillDemo();
+    } catch (e) {
+      log.WARN(`秒杀表初始化跳过（MySQL 不可用）: ${String(e)}`);
     }
 
     // 后端通过 SQL / seed 写入 MySQL admin_user 的管理员账号，同步到本地认证库后才能登录后台/客服
