@@ -30,6 +30,16 @@ const errorMsg = ref('');
 const showForm = ref(false);
 const editing = ref<Product | null>(null);
 
+/** 商品列表搜索关键词（本地过滤名称 / 描述 / 分类） */
+const keyword = ref('');
+const filteredProducts = computed(() => {
+  const kw = keyword.value.trim().toLowerCase();
+  if (!kw) return products.value;
+  return products.value.filter((p) =>
+    [p.name, p.description ?? '', p.category ?? ''].some((text) => text.toLowerCase().includes(kw))
+  );
+});
+
 const token = computed(() => localStorage.getItem('auth_token') ?? localStorage.getItem('token') ?? '');
 
 const form = ref({
@@ -409,9 +419,26 @@ onMounted(() => {
       <div v-else class="empty">暂无秒杀活动，点击上方「新增秒杀」设置一场限时折扣。</div>
     </section>
 
+    <div class="list-head">
+      <h2>商品列表<span class="list-count">共 {{ filteredProducts.length }} / {{ products.length }} 件</span></h2>
+      <div class="search-box">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <circle cx="11" cy="11" r="7" />
+          <path d="M20 20l-3.5-3.5" stroke-linecap="round" />
+        </svg>
+        <input
+          v-model="keyword"
+          type="search"
+          placeholder="搜索商品名称、描述或分类"
+          aria-label="搜索商品"
+        />
+        <button v-if="keyword" class="clear-btn" type="button" @click="keyword = ''">清除</button>
+      </div>
+    </div>
+
     <div v-if="loading" class="loading">加载中...</div>
 
-    <table v-else-if="products.length" class="product-table">
+    <table v-else-if="filteredProducts.length" class="product-table">
       <thead>
         <tr>
           <th>ID</th>
@@ -423,7 +450,7 @@ onMounted(() => {
         </tr>
       </thead>
       <tbody>
-        <tr v-for="p in products" :key="p.id">
+        <tr v-for="p in filteredProducts" :key="p.id">
           <td>{{ p.id }}</td>
           <td>
             <div class="name">{{ p.name }}</div>
@@ -440,6 +467,7 @@ onMounted(() => {
       </tbody>
     </table>
 
+    <div v-else-if="keyword.trim()" class="empty">没有找到匹配「{{ keyword.trim() }}」的商品，换个关键词试试。</div>
     <div v-else class="empty">暂无商品，点击上方「新增商品」创建第一个。</div>
 
     <!-- 表单弹层 -->
@@ -914,6 +942,88 @@ td.low {
   margin: 6px 0 0;
   font-size: 12px;
   color: #A8453D;
+}
+
+/* ============ 商品列表标题 + 搜索框 ============ */
+.list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.list-head h2 {
+  margin: 0;
+  font-size: 17px;
+  color: #333;
+}
+
+.list-count {
+  margin-left: 10px;
+  font-size: 12px;
+  font-weight: 400;
+  color: #999;
+}
+
+.search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 320px;
+  max-width: 100%;
+}
+
+.search-box svg {
+  position: absolute;
+  left: 12px;
+  width: 15px;
+  height: 15px;
+  color: #8a9a90;
+  pointer-events: none;
+}
+
+.search-box input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 58px 9px 34px;
+  border: 1px solid #d8e0db;
+  border-radius: 8px;
+  background: #fff;
+  color: #333;
+  font-size: 13px;
+  font-family: inherit;
+  outline: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.search-box input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.search-box input::placeholder {
+  color: #a5b0a9;
+}
+
+.search-box input:focus {
+  border-color: #526F61;
+  box-shadow: 0 0 0 3px rgba(82, 111, 97, 0.12);
+}
+
+.search-box .clear-btn {
+  position: absolute;
+  right: 8px;
+  padding: 2px 6px;
+  border: none;
+  background: none;
+  color: #8a9a90;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.search-box .clear-btn:hover {
+  color: #526F61;
 }
 </style>
 

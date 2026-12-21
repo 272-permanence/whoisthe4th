@@ -56,7 +56,6 @@ const menuGroups = computed<MenuGroup[]>(() => [
     title: '景区资讯',
     items: [
       { icon: 'volume-o', label: '景区公告', desc: '最新通知与活动', onClick: () => router.push('/announcements') },
-      { icon: 'records', label: '景点文案', desc: '景点故事与介绍', onClick: () => router.push('/scenic-articles') },
     ],
   },
   {
@@ -409,21 +408,43 @@ async function doLogout() {
 .menu-group {
   margin: 0;
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
+  border-radius: 10px;
   overflow: hidden;
   background: var(--color-surface);
+  box-shadow: 0 1px 2px rgba(47, 79, 62, 0.04);
 }
 
 /* Vant inset 组标题是卡片的兄弟节点，压缩默认留白 */
 .menu-section :deep(.van-cell-group__title--inset) {
-  padding: 0 4px 6px;
+  padding: 0 4px 8px;
 }
 
 .menu-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   font-size: 12px;
   font-weight: 600;
   color: var(--color-text-2);
-  letter-spacing: 0.5px;
+  letter-spacing: 1px;
+}
+
+.menu-title::before {
+  content: '';
+  width: 3px;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--color-primary);
+}
+
+.menu-section :deep(.van-cell) {
+  padding-top: 13px;
+  padding-bottom: 13px;
+  transition: background 0.15s;
+}
+
+.menu-section :deep(.van-cell:hover) {
+  background: rgba(82, 111, 97, 0.05);
 }
 
 .cell-danger {
@@ -471,17 +492,18 @@ async function doLogout() {
 @media (min-width: 960px) {
   .profile-page {
     display: grid;
-    grid-template-columns: 320px minmax(0, 1fr);
-    gap: 24px;
+    grid-template-columns: 300px minmax(0, 1fr);
+    gap: 28px;
     align-items: start;
-    padding-bottom: 40px;
+    padding-bottom: 48px;
   }
 
   .user-card {
     position: sticky;
     top: 88px;
-    border-radius: var(--radius-md);
-    padding: 36px 32px 30px;
+    border-radius: 12px;
+    padding: 36px 30px 28px;
+    box-shadow: 0 10px 30px rgba(47, 79, 62, 0.18);
   }
   .card-content {
     flex-direction: column;
@@ -529,10 +551,21 @@ async function doLogout() {
   }
 
   .menu-grid {
-    grid-template-columns: 1fr 1fr;
-    gap: 20px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 22px 24px;
     padding: 0;
     align-items: start;
+  }
+  /* 桌面端重排：第一行「我的服务 / 帮助与设置」，第二行「景区资讯 / 管理」，两列高度更均衡 */
+  .menu-section:nth-child(1) { order: 1; }
+  .menu-section:nth-child(4) { order: 2; }
+  .menu-section:nth-child(2) { order: 3; }
+  .menu-section:nth-child(3) { order: 4; }
+  .menu-section :deep(.van-cell) {
+    padding: 15px 18px;
+  }
+  .menu-section :deep(.van-cell__title) {
+    font-size: 14px;
   }
   /* 账号操作已在左侧用户卡中，菜单区不再重复 */
   .menu-section--account {

@@ -25,106 +25,8 @@ function goBack(): void {
   router.push('/home');
 }
 
-// ==================== 日志审计相关 ====================
-const activeTab = ref<'stats' | 'audit' | 'profile'>('stats');
-
-const hotPoisChart = shallowRef<EChartsType | null>(null);
-const hotPois = ref<{ poiId: number; name: string; visitCount: number }[]>([]);
-
-const abnormalLogins = ref<{ ip: string; failCount: number; firstFail: string; lastFail: string }[]>([]);
-
-const traceInput = ref('');
-const traceResult = ref<{
-  traceId: string;
-  operationCount: number;
-  errorCount: number;
-  loginCount: number;
-  timeline: Record<string, unknown>[];
-} | null>(null);
-const traceLoading = ref(false);
-
-/** 加载热门景点 Top10 */
-async function loadHotPois() {
-  try {
-    const data = await apiFetch<{ poiId: number; name: string; visitCount: number }[]>(
-      '/behaviors/hot-pois',
-      { apiPrefix: '/api/v1/analytics' }
-    );
-    hotPois.value = data;
-    renderHotPoisChart();
-  } catch (e) {
-    console.error('[Audit] 热门景点加载失败', e);
-  }
-}
-
-/** 渲染热门景点柱状图 */
-function renderHotPoisChart() {
-  if (!hotPoisChart.value) return;
-  const names = hotPois.value.map(p => p.name);
-  const counts = hotPois.value.map(p => p.visitCount);
-  hotPoisChart.value.setOption({
-    title: { text: '热门景点 TOP10', left: 'center', textStyle: { color: '#fff', fontSize: 16 } },
-    tooltip: { trigger: 'axis' },
-    grid: { left: '3%', right: '4%', bottom: '3%', containLabel: true },
-    xAxis: { type: 'category', data: names, axisLabel: { color: '#ccc', interval: 0, rotate: 30 } },
-    yAxis: { type: 'value', axisLabel: { color: '#ccc' } },
-    series: [{
-      type: 'bar',
-      data: counts,
-      itemStyle: { color: '#ff9c6e' },
-      barWidth: '50%'
-    }]
-  });
-}
-
-/** 加载异常登录记录 */
-async function loadAbnormalLogins() {
-  try {
-    const data = await apiFetch<{ ip: string; failCount: number; firstFail: string; lastFail: string }[]>(
-      '/audit/login-abnormal',
-      { apiPrefix: '/api/v1/analytics' }
-    );
-    abnormalLogins.value = data;
-  } catch (e) {
-    console.error('[Audit] 异常登录加载失败', e);
-  }
-}
-
-/** 查询 trace 全链路 */
-async function queryTrace() {
-  const id = traceInput.value.trim();
-  if (!id) return;
-  traceLoading.value = true;
-  traceResult.value = null;
-  try {
-    const data = await apiFetch<{
-      traceId: string; operationCount: number; errorCount: number;
-      loginCount: number; timeline: Record<string, unknown>[];
-    }>(`/trace/${encodeURIComponent(id)}`, { apiPrefix: '/api/v1/logs' });
-    traceResult.value = data;
-  } catch (e) {
-    console.error('[Audit] Trace 查询失败', e);
-  } finally {
-    traceLoading.value = false;
-  }
-}
-
-/** 切换到日志审计 tab 时加载数据 */
-async function switchToAudit() {
-  activeTab.value = 'audit';
-  // 必须等 DOM 渲染完再 init：v-if 的容器在 activeTab 变更前不存在，
-  // 直接 getElementById 会拿到 null，echarts.init(null) 抛错会导致后续请求全部中断
-  await nextTick();
-  const el = document.getElementById('hot-pois-chart');
-  if (el) {
-    // 切走再切回时容器已被 v-if 销毁重建，旧实例绑定的是失效 DOM，必须重新 init
-    if (!hotPoisChart.value || hotPoisChart.value.getDom() !== el) {
-      hotPoisChart.value?.dispose();
-      hotPoisChart.value = echarts.init(el);
-    }
-    await Promise.all([loadHotPois(), loadAbnormalLogins()]);
-  }
-}
+// ==================== Tab 状态 ====================
+const activeTab = ref<'stats' | 'profile'>('stats');
 
 // ==================== 用户画像相关 ====================
 interface ProfileUser {
@@ -356,7 +258,6 @@ onBeforeUnmount(() => {
   trendChart.value?.dispose();
   lfStatusChart.value?.dispose();
   lfCategoryChart.value?.dispose();
-  hotPoisChart.value?.dispose();
   profileActionChart.value?.dispose();
   profileHourChart.value?.dispose();
 });
@@ -532,7 +433,6 @@ function resizeCharts() {
   trendChart.value?.resize();
   lfStatusChart.value?.resize();
   lfCategoryChart.value?.resize();
-  hotPoisChart.value?.resize();
   profileActionChart.value?.resize();
   profileHourChart.value?.resize();
 }
@@ -559,11 +459,6 @@ function resizeCharts() {
         :class="{ active: activeTab === 'stats' }"
         @click="activeTab = 'stats'"
       >数据运营</button>
-      <button
-        class="tab-btn"
-        :class="{ active: activeTab === 'audit' }"
-        @click="switchToAudit"
-      >日志审计</button>
       <button
         class="tab-btn"
         :class="{ active: activeTab === 'profile' }"
@@ -615,72 +510,6 @@ function resizeCharts() {
       </div>
       <div class="chart-box full-width">
         <div id="lf-category-chart" class="chart"></div>
-      </div>
-    </section>
-    </template>
-
-    <!-- 日志审计 Tab -->
-    <template v-if="activeTab === 'audit'">
-    <section class="charts">
-      <!-- 热门景点柱状图 -->
-      <div class="chart-box full-width">
-        <div id="hot-pois-chart" class="chart"></div>
-      </div>
-
-      <!-- 异常登录列表 -->
-      <div class="chart-box">
-        <h3 class="audit-title">异常登录（同 IP 1 小时内 ≥3 次失败）</h3>
-        <div v-if="abnormalLogins.length === 0" class="empty-tip">暂无异常登录记录</div>
-        <table v-else class="audit-table">
-          <thead>
-            <tr><th>IP</th><th>失败次数</th><th>首次失败</th><th>最近失败</th></tr>
-          </thead>
-          <tbody>
-            <tr v-for="item in abnormalLogins" :key="item.ip">
-              <td>{{ item.ip }}</td>
-              <td class="danger">{{ item.failCount }}</td>
-              <td>{{ item.firstFail }}</td>
-              <td>{{ item.lastFail }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <!-- Trace 全链路查询 -->
-      <div class="chart-box">
-        <h3 class="audit-title">全链路追踪</h3>
-        <div class="trace-query">
-          <input
-            v-model="traceInput"
-            class="trace-input"
-            placeholder="输入 traceId 查询完整链路"
-            @keyup.enter="queryTrace"
-          />
-          <button class="trace-btn" @click="queryTrace" :disabled="traceLoading">
-            {{ traceLoading ? '查询中...' : '查询' }}
-          </button>
-        </div>
-        <div v-if="traceResult" class="trace-result">
-          <div class="trace-summary">
-            操作 <b>{{ traceResult.operationCount }}</b> 条 ·
-            错误 <b>{{ traceResult.errorCount }}</b> 条 ·
-            登录 <b>{{ traceResult.loginCount }}</b> 条
-          </div>
-          <div class="trace-timeline">
-            <div
-              v-for="(item, idx) in traceResult.timeline"
-              :key="idx"
-              class="trace-item"
-              :class="'type-' + item.log_type"
-            >
-              <span class="trace-time">{{ String(item.created_at) }}</span>
-              <span class="trace-tag">{{ item.log_type }}</span>
-              <span class="trace-detail">
-                {{ item.api_path || item.error_type || item.login_result }}
-              </span>
-            </div>
-          </div>
-        </div>
       </div>
     </section>
     </template>
@@ -973,7 +802,7 @@ function resizeCharts() {
   color: #fff;
 }
 
-/* 日志审计 */
+/* 用户画像表格 */
 .audit-title {
   margin: 0 0 16px 0;
   font-size: 16px;
@@ -1010,27 +839,7 @@ function resizeCharts() {
   padding: 24px 0;
 }
 
-/* Trace 查询 */
-.trace-query {
-  display: flex;
-  gap: 8px;
-  margin-bottom: 16px;
-}
-
-.trace-input {
-  flex: 1;
-  padding: 8px 12px;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  border-radius: 6px;
-  color: #fff;
-  font-size: 14px;
-}
-
-.trace-input::placeholder {
-  color: #8c8c8c;
-}
-
+/* 操作按钮（用户画像刷新复用） */
 .trace-btn {
   padding: 8px 20px;
   background: #1890ff;
@@ -1044,70 +853,6 @@ function resizeCharts() {
 .trace-btn:disabled {
   opacity: 0.6;
   cursor: not-allowed;
-}
-
-.trace-result {
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
-  padding-top: 12px;
-}
-
-.trace-summary {
-  color: #bfbfbf;
-  font-size: 14px;
-  margin-bottom: 12px;
-}
-
-.trace-summary b {
-  color: #36cfc9;
-}
-
-.trace-timeline {
-  max-height: 320px;
-  overflow-y: auto;
-}
-
-.trace-item {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  padding: 8px 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-  font-size: 13px;
-}
-
-.trace-time {
-  color: #8c8c8c;
-  white-space: nowrap;
-  font-family: monospace;
-}
-
-.trace-tag {
-  padding: 2px 8px;
-  border-radius: 4px;
-  font-size: 12px;
-  white-space: nowrap;
-}
-
-.type-operation .trace-tag {
-  background: rgba(24, 144, 255, 0.2);
-  color: #40a9ff;
-}
-
-.type-error .trace-tag {
-  background: rgba(255, 77, 79, 0.2);
-  color: #ff7875;
-}
-
-.type-login .trace-tag {
-  background: rgba(82, 196, 26, 0.2);
-  color: #73d13d;
-}
-
-.trace-detail {
-  color: #e0e0e0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* 用户画像 */
@@ -1336,10 +1081,6 @@ function resizeCharts() {
   .audit-table th,
   .audit-table td {
     padding: 8px 6px;
-  }
-
-  .trace-query {
-    flex-wrap: nowrap;
   }
 }
 </style>
