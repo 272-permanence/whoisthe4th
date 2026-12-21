@@ -59,6 +59,8 @@ import { HttpError } from './utils/httpError.js';
 import { createLogger } from './common/logger.js';
 import { initCsSocket } from './ws/index.js';
 import { initCsTables } from './ws/db.js';
+// 对话链路表结构迁移：旧库自动补 conversation.uid 等增量列，保证各成员本机都能多轮对话
+import { ensureChatSchema } from './services/chatSchema.js';
 
 // ========== 路由导入 ==========
 // 成员A：语音交互 + 数据分析
@@ -274,6 +276,14 @@ async function bootstrap(): Promise<void> {
       await initCsTables();
     } catch (e) {
       log.WARN(`客服会话表初始化跳过（MySQL 不可用，退化为纯内存）: ${String(e)}`);
+    }
+
+    // 对话链路表结构：建表 + 自动补 conversation.uid 等增量列，
+    // 老库不必手动执行 SQL，各成员本机启动后多轮对话与聊天记录即可用
+    try {
+      await ensureChatSchema();
+    } catch (e) {
+      log.WARN(`对话表结构迁移跳过（MySQL 不可用，多轮对话将退化为内存）: ${String(e)}`);
     }
 
     // 秒杀表：建表 + 表为空时自动补一场演示活动，保证任何一台机器启动后前台都能看到秒杀

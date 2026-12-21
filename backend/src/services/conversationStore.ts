@@ -153,8 +153,10 @@ export async function loadSessionHistory(
       ragUsed: Boolean(r.rag_used),
       createdAt: new Date(String(r.created_at))
     }));
-  } catch {
-    // MySQL 不可用时返回空
-    return [];
+  } catch (err) {
+    // MySQL 不可用（未装 / 缺列）时退回内存记录，同一进程内多轮上下文仍然可用；
+    // 这里必须打日志，否则缺列导致的“AI 没有记忆”会被静默吞掉，很难排查
+    log.WARN(`读取会话历史失败，降级内存记录: ${err instanceof Error ? err.message : err}`);
+    return memoryFallback.filter(row => row.sessionId === sessionId);
   }
 }
