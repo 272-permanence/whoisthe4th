@@ -37,6 +37,15 @@ async function main(): Promise<void> {
   await initLogTables();
   await initUserProfileTable();
 
+  // 幂等保护：容器每次启动都会执行，已有演示数据则跳过，避免重复堆叠
+  const existing = await executeRead<Array<{ cnt: number }>>(
+    "SELECT COUNT(*) AS cnt FROM operation_log WHERE user_agent LIKE 'demo-multi%'"
+  ).catch(() => [{ cnt: 0 }]);
+  if (Number(existing[0]?.cnt ?? 0) > 0) {
+    console.log('已存在演示数据，跳过本次造数');
+    return;
+  }
+
   const products = await listProducts();
   const pois = await executeRead<Array<{ id: number; name: string }>>(
     'SELECT id, name FROM poi ORDER BY id LIMIT 10'
@@ -105,4 +114,4 @@ async function main(): Promise<void> {
 
 main()
   .catch(err => { console.error(err instanceof Error ? err.message : String(err)); process.exitCode = 1; })
-  .finally(async () => { await closeRedis(); await closeDb(); });
+  .finally(async () => { await closeRedis(); await closeDb(); process.exit(process.exitCode ?? 0); });

@@ -27,7 +27,8 @@ const errorMsg = ref('');
 // 当前流式控制器，用于取消请求
 let currentController: AbortController | null = null;
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
+// 生产环境 VITE_API_BASE_URL 为空串时走同源相对路径（配合 Nginx 代理，PC/手机通用）
+const API_BASE = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000';
 
 async function sendMessage() {
   const text = inputText.value.trim();
@@ -47,9 +48,14 @@ async function sendMessage() {
   try {
     currentController = new AbortController();
 
+    const token = localStorage.getItem('token');
     const response = await fetch(`${API_BASE}/api/v1/chat/stream`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Trace-Id': getTraceId() },
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Trace-Id': getTraceId(),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
       body: JSON.stringify({ message: text }),
       signal: currentController.signal,
     });

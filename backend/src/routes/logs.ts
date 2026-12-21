@@ -20,9 +20,22 @@ import { createLogger } from '../common/logger.js';
 import { saveErrorLog, saveOperationLog } from '../services/logService.js';
 import { getQueueStats } from '../services/logQueue.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
+import { makeLimiter } from '../middleware/rateLimit.js';
 
 const log = createLogger('logs');
 const router = Router();
+
+// 埋点上报公开接口按 IP 限流：每分钟最多 30 次，防止匿名刷库
+const operationReportLimiter = makeLimiter({
+  windowMs: 60 * 1000,
+  max: 30,
+  message: '埋点上报过于频繁，请稍后再试',
+});
+const errorReportLimiter = makeLimiter({
+  windowMs: 60 * 1000,
+  max: 30,
+  message: '错误上报过于频繁，请稍后再试',
+});
 
 // ============================ 埋点上报（公开，无鉴权） ============================
 // 前端 utils/track.ts 用裸 fetch 上报（best-effort 旁路请求，不带 token），
@@ -43,7 +56,7 @@ const MAX_PATH = 256;
 const MAX_ID = 128;
 
 // POST /operation：前端点击埋点 → operation_log
-router.post('/operation', async (req: Request, res: Response) => {
+router.post('/operation', operationReportLimiter, async (req: Request, res: Response) => {
   try {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const resourceId = clip(body.resourceId, MAX_ID);
@@ -84,7 +97,7 @@ router.post('/operation', async (req: Request, res: Response) => {
 });
 
 // POST /error：前端 JS 错误上报 → error_log
-router.post('/error', async (req: Request, res: Response) => {
+router.post('/error', errorReportLimiter, async (req: Request, res: Response) => {
   try {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const errorMessage = clip(body.errorMessage, MAX_TEXT);

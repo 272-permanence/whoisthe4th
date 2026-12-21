@@ -48,7 +48,7 @@ function readMax(envName: string, fallback: number): number {
  *  - 自动记录 warn 日志（含 IP + path + 超限阈值）
  *  - 开发期可通过 .env 覆盖阈值，生产代码不动
  */
-function makeLimiter(opts: {
+export function makeLimiter(opts: {
   windowMs: number;
   max: number;
   message: string;

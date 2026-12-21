@@ -8,12 +8,17 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { listPois, planNavigation, type Poi, type NavigationResult, type TravelMode } from '../api/poi';
+import { listPois, planNavigation, planFullRoute, type Poi, type NavigationResult, type TravelMode } from '../api/poi';
 import { loadAmap, type AmapMap, type AmapMarker, type AmapNamespace, type AmapOverlay } from '../utils/amapLoader';
 import TtsAudioPlayer from '../components/common/TtsAudioPlayer.vue';
 
 /** 西湖默认中心点 */
 const WEST_LAKE_CENTER: [number, number] = [120.1455, 30.245];
+
+/** 超过该里程视为跨城长路线：不能再按整条折线自适应视野，否则地图会缩到全国视角 */
+const FAR_ROUTE_THRESHOLD_METERS = 30_000;
+/** 跨城长路线聚焦终点（西湖景点）时的缩放级别 */
+const FAR_ROUTE_FOCUS_ZOOM = 13;
 
 /** 起点下拉中“我的位置”的固定值 */
 const MY_LOCATION_KEY = '__my_location__';
@@ -107,6 +112,12 @@ const ttsSpeaking = ref(false);
 const ttsRef = ref<InstanceType<typeof TtsAudioPlayer> | null>(null);
 /** 页面阶段：idle 选择起终点 → preview 路线预览 → navigating 导航中 */
 const navPhase = ref<'idle' | 'preview' | 'navigating'>('idle');
+/** 当前生效的整条路线 ID（为 null 时是普通的单段起终点导航） */
+const activeRouteId = ref<number | null>(null);
+/** 最近一次进入过的整条路线 ID，手动改起终点退出后可一键恢复 */
+const fullRouteId = ref<number | null>(null);
+/** URL 带入的路线 ID，等景点列表和地图初始化完后自动规划 */
+let pendingRouteId: number | null = null;
 /** 是否处于模拟步行中 */
 const simulating = ref(false);
 let simTimer: ReturnType<typeof setInterval> | null = null;
@@ -149,6 +160,10 @@ async function loadPois(): Promise<void> {
   }
 
   const options = selectablePois.value;
+  const routeIdFromQuery = Number(route.query.routeId);
+  if (Number.isFinite(routeIdFromQuery) && routeIdFromQuery > 0) {
+    pendingRouteId = routeIdFromQuery;
+  }
   const destFromQuery = typeof route.query.dest === 'string' ? route.query.dest : '';
   const matched = options.find((poi) => String(poi.id) === destFromQuery);
   if (matched) {
@@ -272,6 +287,13 @@ function drawRoute(nav: NavigationResult): void {
     showDir: true
   });
   map.add(routeLine);
+  // 跨城长路线（如成都 → 西湖）：整条折线 fitView 会把地图缩到全国视角，
+  // 改为聚焦终点（西湖景点）附近，折线仍保留在地图上可手动缩小查看全程
+  if (nav.distance > FAR_ROUTE_THRESHOLD_METERS) {
+    map.setZoomAndCenter(FAR_ROUTE_FOCUS_ZOOM, [nav.destination.lng, nav.destination.lat]);
+    noticeMsg.value = `当前位置距西湖较远（全程约 ${formatDistance(nav.distance)}），已聚焦目的地，可手动缩放查看全程路线`;
+    return;
+  }
   map.setFitView([routeLine], false, false, true);
   // 近距离路线主动放大到合适级别，避免全览时看不清走向
   if (nav.polyline.length > 0) {
@@ -281,11 +303,8 @@ function drawRoute(nav: NavigationResult): void {
         : nav.distance <= 800 ? 17
           : nav.distance <= 2000 ? 16
             : nav.distance <= 5000 ? 15
-              : nav.distance <= 10000 ? 14
-                : 0;
-    if (zoom > 0) {
-      map.setZoomAndCenter(zoom, [middle.lng, middle.lat]);
-    }
+              : 14;
+    map.setZoomAndCenter(zoom, [middle.lng, middle.lat]);
   }
 }
 
@@ -387,9 +406,49 @@ function announceRoute(nav: NavigationResult, destination: Poi): void {
   clearPendingArrival();
   const modeText = nav.mode === 'walking' ? '步行' : '驾车';
   const first = nav.steps[0]?.instruction ?? '';
-  speakSafe(
-    `已为你规划前往${destination.name}的${modeText}路线，全程${formatDistance(nav.distance)}，预计${formatDuration(nav.duration)}。${first}`
-  );
+  const routeSummary =
+    nav.stops && nav.stops.length > 1
+      ? `已为你规划整条${modeText}路线，途经${nav.stops.length}个景点，全程${formatDistance(nav.distance)}，预计${formatDuration(nav.duration)}。`
+      : `已为你规划前往${destination.name}的${modeText}路线，全程${formatDistance(nav.distance)}，预计${formatDuration(nav.duration)}。`;
+  speakSafe(`${routeSummary}${first}`);
+}
+
+/**
+ * 计算当前坐标在路线折线上的大致已行进距离
+ * 单段与整条路线通用，避免多段合并后按直线距离估算失真
+ * @param nav 规划结果
+ * @param lng 当前经度
+ * @param lat 当前纬度
+ * @returns 已行进距离（米）
+ */
+function progressAlongPolyline(nav: NavigationResult, lng: number, lat: number): number {
+  const points = nav.polyline;
+  if (points.length < 2) return 0;
+  const kx = Math.cos((lat * Math.PI) / 180) * 111320;
+  const ky = 110540;
+  let acc = 0;
+  let bestSq = Number.POSITIVE_INFINITY;
+  let bestTraveled = 0;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1];
+    const b = points[i];
+    const ax = (a.lng - lng) * kx;
+    const ay = (a.lat - lat) * ky;
+    const dx = (b.lng - a.lng) * kx;
+    const dy = (b.lat - a.lat) * ky;
+    const lenSq = dx * dx + dy * dy;
+    const t = lenSq > 0 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / lenSq)) : 0;
+    const px = ax + dx * t;
+    const py = ay + dy * t;
+    const distSq = px * px + py * py;
+    const segLen = distanceMeters(a, b);
+    if (distSq < bestSq) {
+      bestSq = distSq;
+      bestTraveled = acc + segLen * t;
+    }
+    acc += segLen;
+  }
+  return bestTraveled;
 }
 
 /**
@@ -400,14 +459,7 @@ function announceRoute(nav: NavigationResult, destination: Poi): void {
 function checkProgress(lng: number, lat: number): void {
   const nav = result.value;
   if (!nav || nav.steps.length === 0) return;
-  const dest = selectablePois.value.find((poi) => String(poi.id) === destId.value);
-  if (!dest || dest.longitude === null || dest.latitude === null) return;
-  const remaining = distanceMeters(
-    { lng, lat },
-    { lng: Number(dest.longitude), lat: Number(dest.latitude) }
-  );
-  // 直线距离通常小于路网里程，这里用总里程减去剩余直线距离近似已行进距离
-  const traveled = Math.max(0, nav.distance - remaining);
+  const traveled = progressAlongPolyline(nav, lng, lat);
   let acc = 0;
   let index = 0;
   for (let i = 0; i < nav.steps.length; i++) {
@@ -423,28 +475,78 @@ function checkProgress(lng: number, lat: number): void {
 }
 
 /**
- * 判断是否进入终点范围，停留一段时间后触发讲解
+ * 把途经站点转成讲解用的景点对象（优先取景点列表里的完整信息）
+ * @param stop 途经站点
+ * @returns 景点对象
+ */
+function poiFromStop(stop: { poiId: number; name: string; lng: number; lat: number }): Poi {
+  const matched = selectablePois.value.find((poi) => poi.id === stop.poiId);
+  if (matched) return matched;
+  return {
+    id: stop.poiId,
+    name: stop.name,
+    category: 'landmark',
+    description: null,
+    location: null,
+    longitude: stop.lng,
+    latitude: stop.lat
+  };
+}
+
+/**
+ * 判断是否进入站点范围，停留一段时间后触发讲解
+ * 整条路线规划时逐站判断，单段导航时只判断终点
  * @param lng 当前经度
  * @param lat 当前纬度
  */
 function checkArrival(lng: number, lat: number): void {
-  const dest = selectablePois.value.find((poi) => String(poi.id) === destId.value);
-  if (!dest || dest.longitude === null || dest.latitude === null) return;
-  const distance = distanceMeters(
-    { lng, lat },
-    { lng: Number(dest.longitude), lat: Number(dest.latitude) }
-  );
-  if (distance > ARRIVE_RADIUS_METERS) {
-    clearPendingArrival();
+  const nav = result.value;
+  const candidates: { id: number; lng: number; lat: number; name: string; poiId: number }[] = [];
+  if (nav?.stops && nav.stops.length > 1) {
+    for (const stop of nav.stops) {
+      candidates.push({ id: stop.poiId, poiId: stop.poiId, name: stop.name, lng: stop.lng, lat: stop.lat });
+    }
+  } else {
+    const dest = selectablePois.value.find((poi) => String(poi.id) === destId.value);
+    if (!dest || dest.longitude === null || dest.latitude === null) return;
+    candidates.push({
+      id: dest.id,
+      poiId: dest.id,
+      name: dest.name,
+      lng: Number(dest.longitude),
+      lat: Number(dest.latitude)
+    });
+  }
+
+  let hit: (typeof candidates)[number] | null = null;
+  let hitDistance = Number.POSITIVE_INFINITY;
+  for (const candidate of candidates) {
+    if (arrivedPois.has(candidate.id)) continue;
+    const distance = distanceMeters({ lng, lat }, { lng: candidate.lng, lat: candidate.lat });
+    if (distance <= ARRIVE_RADIUS_METERS && distance < hitDistance) {
+      hit = candidate;
+      hitDistance = distance;
+    }
+  }
+
+  if (!hit) {
+    // 当前不在任何未到达站点附近，取消待触发的到达判定
+    if (pendingArrivalId === null) return;
+    const pendingStillNear = candidates.some(
+      (candidate) =>
+        candidate.id === pendingArrivalId &&
+        distanceMeters({ lng, lat }, { lng: candidate.lng, lat: candidate.lat }) <= ARRIVE_RADIUS_METERS
+    );
+    if (!pendingStillNear) clearPendingArrival();
     return;
   }
-  if (arrivedPois.has(dest.id) || pendingArrivalId === dest.id) return;
+  if (pendingArrivalId === hit.id) return;
   clearPendingArrival();
-  pendingArrivalId = dest.id;
+  pendingArrivalId = hit.id;
   pendingArrivalTimer = setTimeout(() => {
     pendingArrivalId = null;
     pendingArrivalTimer = null;
-    narrateArrival(dest);
+    narrateArrival(poiFromStop(hit!));
   }, ARRIVE_HOLD_MS);
 }
 
@@ -667,10 +769,73 @@ function onTtsError(msg: string): void {
 }
 
 /**
- * 发起路径规划
+ * 规划整条攻略路线：后端按途经站点顺序逐段规划并合并为一条完整路径
+ * @param routeId 路线 ID
+ * @returns Promise<void>
+ */
+async function planFullRouteById(routeId: number): Promise<void> {
+  errorMsg.value = '';
+  noticeMsg.value = '';
+  planning.value = true;
+  fullRouteId.value = routeId;
+  try {
+    const nav = await planFullRoute(routeId, mode.value);
+    const stops = nav.stops ?? [];
+    result.value = nav;
+    activeRouteId.value = routeId;
+    if (stops.length > 0) {
+      originId.value = String(stops[0].poiId);
+      destId.value = String(stops[stops.length - 1].poiId);
+    }
+    stopSimulation();
+    stopSpeak();
+    clearPendingArrival();
+    announcedStepIndex = 0;
+    navPhase.value = 'preview';
+    drawRoute(nav);
+  } catch (error) {
+    // 规划失败不保留整条路线模式，避免下一次「查看路线」误用旧状态
+    activeRouteId.value = null;
+    errorMsg.value = error instanceof Error ? error.message : '整条路线规划失败';
+  } finally {
+    planning.value = false;
+  }
+}
+
+/**
+ * 退出整条路线模式并清理旧路线折线、结果与导航状态
+ * 用于用户在整条路线预览/导航中手动修改起点或终点时，避免残留旧路线误导
+ */
+function clearFullRouteState(): void {
+  if (routeLine && map) {
+    map.remove(routeLine);
+  }
+  routeLine = null;
+  result.value = null;
+  activeRouteId.value = null;
+  stopSimulation();
+  stopSpeak();
+  clearPendingArrival();
+  announcedStepIndex = 0;
+  navPhase.value = 'idle';
+}
+
+/**
+ * 恢复整条路线规划：手动改过起终点后可一键切回原攻略路线
+ */
+function restoreFullRoute(): void {
+  if (fullRouteId.value !== null) void planFullRouteById(fullRouteId.value);
+}
+
+/**
+ * 发起路径规划：整条路线模式下重新规划整条路线，否则走普通单段规划
  * @returns Promise<void>
  */
 async function planRoute(): Promise<void> {
+  if (activeRouteId.value !== null) {
+    await planFullRouteById(activeRouteId.value);
+    return;
+  }
   errorMsg.value = '';
   let originPoint: { lng: number; lat: number } | null = null;
   let originPoiId: string | null = null;
@@ -752,8 +917,26 @@ watch(mode, () => {
   if (navPhase.value === 'preview') void planRoute();
 });
 
-/** 起终点变更时退出导航态，避免继续按旧路线导航 */
+/**
+ * 起终点变更时的健壮性处理：
+ *  - 普通单段导航中改起终点：退出导航态
+ *  - 整条路线预览/导航中手动改起终点：退出整条路线模式，清掉旧折线/旧结果/模拟与播报，
+ *    提示用户重新规划；原整条路线 ID 保留，可用「恢复整条路线」一键切回
+ */
 watch([originId, destId], () => {
+  if (activeRouteId.value !== null) {
+    const stops = result.value?.stops;
+    const firstId = stops && stops.length > 0 ? String(stops[0].poiId) : '';
+    const lastId = stops && stops.length > 0 ? String(stops[stops.length - 1].poiId) : '';
+    if (originId.value !== firstId || destId.value !== lastId) {
+      const wasNavigating = navPhase.value === 'navigating';
+      clearFullRouteState();
+      noticeMsg.value = wasNavigating
+        ? '起终点已变更，已退出整条路线导航，请按新起终点重新规划'
+        : '起终点已变更，已退出整条路线模式，请按新起终点重新规划';
+      return;
+    }
+  }
   if (navPhase.value === 'navigating') endNavigation();
 });
 
@@ -769,6 +952,12 @@ onMounted(async () => {
   await initMap();
   renderMarkers();
   void locateMe();
+  // 从攻略详情页「开始整条路线导航」进入时自动规划整条路线
+  if (pendingRouteId !== null) {
+    const routeId = pendingRouteId;
+    pendingRouteId = null;
+    await planFullRouteById(routeId);
+  }
 });
 
 onBeforeUnmount(() => {
@@ -855,9 +1044,20 @@ onBeforeUnmount(() => {
           <button class="primary-btn" type="button" @click="startNavigation">开始导航</button>
           <button class="text-action" type="button" @click="planRoute">重新规划</button>
         </template>
-        <button v-else class="primary-btn" :disabled="planning" type="button" @click="planRoute">
-          {{ planning ? '规划中…' : '查看路线' }}
-        </button>
+        <template v-else>
+          <button class="primary-btn" :disabled="planning" type="button" @click="planRoute">
+            {{ planning ? '规划中…' : '查看路线' }}
+          </button>
+          <button
+            v-if="fullRouteId !== null && activeRouteId === null"
+            class="text-action"
+            type="button"
+            :disabled="planning"
+            @click="restoreFullRoute"
+          >
+            恢复整条路线
+          </button>
+        </template>
       </div>
     </section>
 
@@ -882,6 +1082,12 @@ onBeforeUnmount(() => {
         <strong>{{ formatDistance(result.distance) }}</strong>
         <strong>{{ formatDuration(result.duration) }}</strong>
       </div>
+      <p v-if="result.routeName" class="route-line">
+        整条路线：{{ result.routeName }}
+        <template v-if="result.stops && result.stops.length > 0">
+          （{{ result.stops.map((stop) => stop.name).join(' → ') }}）
+        </template>
+      </p>
       <ol class="steps">
         <li v-for="(step, index) in result.steps" :key="index">
           <span class="step-text">{{ step.instruction }}</span>
@@ -1193,6 +1399,13 @@ onBeforeUnmount(() => {
   font-size: 12px;
   color: var(--color-primary);
   background: var(--color-primary-soft);
+}
+
+.route-line {
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--color-text-2);
 }
 
 .steps {

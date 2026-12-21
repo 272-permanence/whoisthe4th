@@ -17,6 +17,8 @@ const log = createLogger('conversation-store');
 export interface ConversationRow {
   id: number;
   sessionId: string;
+  /** 归属用户 uid（NULL 表示匿名/历史数据） */
+  uid: number | null;
   role: 'user' | 'assistant' | 'system';
   content: string;
   ragUsed: boolean;
@@ -73,7 +75,8 @@ export async function saveConversation(
   sessionId: string,
   role: 'user' | 'assistant' | 'system',
   content: string,
-  ragUsed = false
+  ragUsed = false,
+  uid: number | null = null
 ): Promise<number> {
   try {
     const pool = getDbPool();
@@ -83,8 +86,8 @@ export async function saveConversation(
       [sessionId, 'active']
     );
     const [rows] = await pool.execute(
-      'INSERT INTO conversation (session_id, role, content, rag_used) VALUES (?, ?, ?, ?)',
-      [sessionId, role, content, ragUsed ? 1 : 0]
+      'INSERT INTO conversation (session_id, uid, role, content, rag_used) VALUES (?, ?, ?, ?, ?)',
+      [sessionId, uid, role, content, ragUsed ? 1 : 0]
     );
     return (rows as { insertId: number }).insertId;
   } catch (err) {
@@ -92,6 +95,7 @@ export async function saveConversation(
     const row: ConversationRow = {
       id: -1,
       sessionId,
+      uid,
       role,
       content,
       ragUsed,
@@ -124,21 +128,30 @@ export async function saveRagSources(convId: number, sources: RagSourceRow[]): P
 
 /**
  * 查询某个会话的全部历史（供多轮对话上下文用，走从库）
+ * @param sessionId 会话 ID
+ * @param uid 当前登录用户 uid；传入后只返回该用户的记录（匿名传 null 时保持兼容）
  */
-export async function loadSessionHistory(sessionId: string): Promise<ConversationRow[]> {
+export async function loadSessionHistory(
+  sessionId: string,
+  uid: number | null = null
+): Promise<ConversationRow[]> {
   try {
     const pool = getSlavePool();
     const [rows] = await pool.execute(
-      'SELECT id, session_id, role, content, rag_used, created_at FROM conversation WHERE session_id = ? ORDER BY id ASC',
-      [sessionId]
+      `SELECT id, session_id, uid, role, content, rag_used, created_at
+       FROM conversation
+       WHERE session_id = ? AND (uid = ? OR ? IS NULL)
+       ORDER BY id ASC`,
+      [sessionId, uid, uid]
     );
-    return (rows as ConversationRow[]).map(r => ({
-      id: r.id,
-      sessionId: r.sessionId,
-      role: r.role,
-      content: r.content,
-      ragUsed: Boolean(r.ragUsed),
-      createdAt: new Date(r.createdAt)
+    return (rows as Array<Record<string, unknown>>).map(r => ({
+      id: Number(r.id),
+      sessionId: String(r.session_id),
+      uid: r.uid === null || r.uid === undefined ? null : Number(r.uid),
+      role: r.role as ConversationRow['role'],
+      content: String(r.content),
+      ragUsed: Boolean(r.rag_used),
+      createdAt: new Date(String(r.created_at))
     }));
   } catch {
     // MySQL 不可用时返回空

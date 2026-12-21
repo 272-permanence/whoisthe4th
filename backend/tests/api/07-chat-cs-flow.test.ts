@@ -13,11 +13,17 @@
 import { describe, it, expect } from 'vitest';
 import { getState, baseUrl } from './client.js';
 
-/** 发一次 SSE 请求，收集完整响应文本 */
-async function chatStream(payload: Record<string, unknown>): Promise<{ status: number; text: string; contentType: string }> {
+/** 发一次 SSE 请求，收集完整响应文本（chat/stream 已加 requireAuth，默认带测试用户 token） */
+async function chatStream(
+  payload: Record<string, unknown>,
+  token: string | null = getState().userA.token
+): Promise<{ status: number; text: string; contentType: string }> {
   const res = await fetch(`${baseUrl()}/api/v1/chat/stream`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
     body: JSON.stringify(payload),
   });
   const text = await res.text();
@@ -74,6 +80,17 @@ describe('AI 导览 SSE 流式对话', () => {
 
   it('既没有 message 也没有 messages → 400', async () => {
     const res = await chatStream({});
+    expect(res.status).toBe(400);
+  });
+
+  it('无 token → 401', async () => {
+    const res = await chatStream({ message: '西湖有哪些景点？' }, null);
+    expect(res.status).toBe(401);
+  });
+
+  it('messages 超过 20 条 → 400', async () => {
+    const messages = Array.from({ length: 100 }, () => ({ role: 'user', content: '你好' }));
+    const res = await chatStream({ messages });
     expect(res.status).toBe(400);
   });
 });

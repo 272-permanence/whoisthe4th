@@ -62,12 +62,14 @@ CREATE TABLE chat_session (
 CREATE TABLE conversation (
   id BIGINT NOT NULL AUTO_INCREMENT,
   session_id VARCHAR(64) NOT NULL,
+  uid BIGINT DEFAULT NULL COMMENT '归属用户 uid（NULL 表示匿名/历史数据）',
   role ENUM('user','assistant','system') NOT NULL,
   content MEDIUMTEXT NOT NULL,
   rag_used TINYINT(1) NOT NULL DEFAULT 0,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   KEY idx_conversation_session_id (session_id, id),
+  KEY idx_conversation_uid_session (uid, session_id, id),
   KEY idx_conversation_created_at (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 

@@ -67,3 +67,7 @@ tests/loadrunner/
 
 # 本地诊断临时截图
 _diag-*.png
+
+# Docker 部署：运行期 env（含真实密钥）与打包产物
+deploy/docker/env
+deploy/docker/out/

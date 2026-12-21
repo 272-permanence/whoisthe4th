@@ -48,6 +48,15 @@ export interface NavigationStep {
   duration: number;
 }
 
+/** 整条攻略路线的途经站点 */
+export interface RouteStop {
+  poiId: number;
+  seq: number;
+  name: string;
+  lng: number;
+  lat: number;
+}
+
 /** 路径规划结果 */
 export interface NavigationResult {
   mode: TravelMode;
@@ -59,6 +68,10 @@ export interface NavigationResult {
   duration: number;
   polyline: NavigationPoint[];
   steps: NavigationStep[];
+  /** 整条路线规划时才有：路线 ID / 名称 / 途经站点（含坐标） */
+  routeId?: number;
+  routeName?: string;
+  stops?: RouteStop[];
 }
 
 const PREFIX = '';
@@ -94,8 +107,28 @@ export async function planNavigation(
     destination: `${destination.lng},${destination.lat}`,
     mode
   });
+  return requestNavigation(query);
+}
+
+/**
+ * 请求后端规划整条攻略路线（按途经站点顺序合并为一条完整路径）
+ * @param routeId 路线 ID
+ * @param mode 步行 / 驾车
+ * @returns 整条路线规划结果（含 stops）
+ */
+export async function planFullRoute(routeId: number, mode: TravelMode): Promise<NavigationResult> {
+  const query = new URLSearchParams({ routeId: String(routeId), mode });
+  return requestNavigation(query);
+}
+
+/**
+ * 统一的导航接口请求与错误透出
+ * @param query 查询参数
+ * @returns 路径规划结果
+ */
+async function requestNavigation(query: URLSearchParams): Promise<NavigationResult> {
   // 导航失败时后端会返回具体原因（如超出步行范围），这里直接透出给页面展示
-  const response = await fetch(`${API_BASE_URL}/api/v1/navigation/route?${query.toString()}`, {
+  const response = await fetch(`${API_BASE_URL}/api/v1/navigation/route${query.has('routeId') ? '/full' : ''}?${query.toString()}`, {
     headers: { Accept: 'application/json', 'X-Trace-Id': getTraceId() }
   });
   const payload = (await response.json().catch(() => null)) as

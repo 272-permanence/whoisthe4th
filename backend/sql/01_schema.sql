@@ -92,12 +92,14 @@ CREATE TABLE IF NOT EXISTS chat_session (
 CREATE TABLE IF NOT EXISTS conversation (
   id         BIGINT      NOT NULL AUTO_INCREMENT                    COMMENT '自增主键，供 rag_source.conv_id 关联',
   session_id VARCHAR(64) NOT NULL                                   COMMENT '会话标识，同一轮多轮对话共用一个',
+  uid        BIGINT      DEFAULT NULL                               COMMENT '归属用户 uid（NULL 表示匿名/历史数据）',
   role       ENUM('user', 'assistant', 'system') NOT NULL           COMMENT '发言角色：用户 / 数字人 / 系统',
   content    MEDIUMTEXT  NOT NULL                                   COMMENT '消息内容',
   rag_used   TINYINT(1)  NOT NULL DEFAULT 0                         COMMENT '是否走了 RAG 检索：1 是 0 否',
   created_at DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP         COMMENT '创建时间',
   PRIMARY KEY (id),
   KEY idx_conversation_session_id (session_id, id),
+  KEY idx_conversation_uid_session (uid, session_id, id),
   KEY idx_conversation_created_at (created_at)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '对话历史（成员B）';
 

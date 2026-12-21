@@ -25,7 +25,7 @@ const origResolve6 = nodeDns.resolve6.bind(nodeDns);
     typeof optionsOrCallback === 'function' ? optionsOrCallback : callback!;
   if (typeof optionsOrCallback === 'object') {
     // 有 options，透传给原始 resolve4（如果 c-ares 不通，nodemailer 自己会 fallback 到 dns.lookup）
-    return origResolve4(hostname, optionsOrCallback, cb);
+    return (origResolve4 as any)(hostname, optionsOrCallback, cb);
   }
   // 没 options，直接调用系统 dns.lookup
   nodeDns.lookup(hostname, { all: true }, (err, addresses) => {
@@ -41,7 +41,7 @@ const origResolve6 = nodeDns.resolve6.bind(nodeDns);
   const cb: DnsResolveCallback =
     typeof optionsOrCallback === 'function' ? optionsOrCallback : callback!;
   if (typeof optionsOrCallback === 'object') {
-    return origResolve6(hostname, optionsOrCallback, cb);
+    return (origResolve6 as any)(hostname, optionsOrCallback, cb);
   }
   nodeDns.lookup(hostname, { all: true, family: 6 }, (err, addresses) => {
     if (err) return cb(err as NodeJS.ErrnoException, []);

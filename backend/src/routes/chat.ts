@@ -7,9 +7,47 @@ import { createLogger } from '../common/logger.js';
 import { ErrorCodeEnum } from '../common/errorCodes.js';
 import { analyzeSentiment } from '../analytics/sentiment.js';
 import { executeWrite } from '../analytics/db.js';
+import { requireAuth } from '../middleware/auth.js';
 
 const router = Router();
 const log = createLogger('chat-stream');
+
+/** 请求体限量：防止匿名/循环调用刷爆 DashScope 额度或顶满模型上下文 */
+const MAX_MESSAGES = 20;
+const MAX_MESSAGE_CHARS = 2000;
+const MAX_TOTAL_CHARS = 8000;
+/** 单次回答的最大 token 数，显式传给 DashScope */
+const DASHSCOPE_MAX_TOKENS = 1200;
+/** 允许的消息角色 */
+const ALLOWED_ROLES = new Set(['user', 'assistant', 'system']);
+
+/**
+ * 校验入参 messages / message 的数量与长度
+ * @returns 错误提示文本；null 表示校验通过
+ */
+function validateChatPayload(rawMessages: unknown, rawMessage: unknown): string | null {
+  if (Array.isArray(rawMessages) && rawMessages.length > 0) {
+    if (rawMessages.length > MAX_MESSAGES) {
+      return `messages 最多允许 ${MAX_MESSAGES} 条`;
+    }
+    let totalChars = 0;
+    for (const item of rawMessages) {
+      if (!item || typeof item !== 'object') return 'messages 元素格式错误';
+      const { role, content } = item as { role?: unknown; content?: unknown };
+      if (typeof role !== 'string' || !ALLOWED_ROLES.has(role)) return 'messages 中存在非法 role';
+      if (typeof content !== 'string') return 'messages 中 content 必须为字符串';
+      if (content.length > MAX_MESSAGE_CHARS) return `单条消息不能超过 ${MAX_MESSAGE_CHARS} 字`;
+      totalChars += content.length;
+    }
+    if (totalChars > MAX_TOTAL_CHARS) return `消息合计不能超过 ${MAX_TOTAL_CHARS} 字`;
+    return null;
+  }
+  if (typeof rawMessage === 'string' && rawMessage.trim()) {
+    if (rawMessage.length > MAX_MESSAGE_CHARS) return `单条消息不能超过 ${MAX_MESSAGE_CHARS} 字`;
+    return null;
+  }
+  return '请提供 message (string) 或 messages (array) 参数';
+}
 
 /** RAG 引用来源（前端展示用） */
 interface RagSource {
@@ -43,27 +81,31 @@ function buildSources(hits: Array<{ text: string; documentId: string; score: num
 // 入参兼容两种格式：
 //   单轮对话: { message: string }
 //   多轮对话: { messages: [{ role: 'user'|'assistant', content: string }, ...] }
-router.post('/stream', async (req: Request, res: Response) => {
+router.post('/stream', requireAuth, async (req: Request, res: Response) => {
   const { message, messages } = req.body || {};
 
-  // 参数校验
+  // 参数校验（鉴权后还限制条数/单条长度/总长度）
+  const payloadError = validateChatPayload(messages, message);
+  if (payloadError) {
+    res.status(400).json({ error: payloadError, code: ErrorCodeEnum.INVALID_PARAM });
+    log.WARN(`参数校验失败: ${payloadError}`);
+    return;
+  }
+
   let chatMessages: Array<{ role: string; content: string }>;
   let userQuestion = '';
   if (Array.isArray(messages) && messages.length > 0) {
-    chatMessages = messages;
+    // 拷贝一份，避免直接修改请求体（后续会注入 RAG system prompt）
+    chatMessages = messages.map((m: { role: string; content: string }) => ({ role: m.role, content: m.content }));
     // 取最后一条用户消息做 RAG 检索
     const lastUser = [...chatMessages].reverse().find(m => m.role === 'user');
     userQuestion = lastUser?.content ?? '';
-  } else if (typeof message === 'string' && message.trim()) {
+  } else {
     userQuestion = message;
     chatMessages = [
       { role: 'system', content: '你是一个专业的景区导览AI助手，能够生动地介绍景区历史、文化和亮点。请用中文回答。' },
       { role: 'user', content: message },
     ];
-  } else {
-    res.status(400).json({ error: '请提供 message (string) 或 messages (array) 参数', code: ErrorCodeEnum.INVALID_PARAM });
-    log.WARN('参数校验失败，未提供 message 或 messages');
-    return;
   }
 
   // ========== RAG 语义检索 ==========
@@ -102,30 +144,41 @@ router.post('/stream', async (req: Request, res: Response) => {
 
   try {
     // ========== 会话管理 ==========
-    // sessionId：前端传了就复用（多轮对话），没传就新生成
-    const providedSessionId = req.body?.sessionId;
-    const isNewSession = !providedSessionId;
-    const sessionId = providedSessionId ?? newSessionId();
+    // 会话归属当前登录用户：loading 历史时按 uid 过滤，防止拿到他人 sessionId 越权读取/续聊
+    const uid = req.user?.uid ?? null;
+    const providedSessionId =
+      typeof req.body?.sessionId === 'string' && req.body.sessionId.trim() !== ''
+        ? req.body.sessionId.trim()
+        : null;
+    let sessionId = providedSessionId ?? newSessionId();
+    let isNewSession = providedSessionId === null;
+    let history: Awaited<ReturnType<typeof loadSessionHistory>> = [];
+
+    if (!isNewSession) {
+      history = await loadSessionHistory(sessionId, uid);
+      if (history.length === 0) {
+        // sessionId 不存在或不属于当前用户：视为新会话，不复用他人 sessionId
+        sessionId = newSessionId();
+        isNewSession = true;
+      }
+    }
 
     // 确保 chat_session 存在（首条消息时自动生成会话标题）
     await ensureSession(
       sessionId,
-      req.body?.userId,
+      uid !== null ? String(uid) : req.body?.userId,
       isNewSession ? (userQuestion.length > 30 ? userQuestion.slice(0, 30) + '...' : userQuestion) : undefined
     );
 
     // 多轮对话：加载历史作为 LLM 上下文（最多最近 10 条）
-    if (!isNewSession) {
-      const history = await loadSessionHistory(sessionId);
-      if (history.length > 0) {
-        const recent = history.slice(-10);
-        const historyMessages = recent.map(h => ({ role: h.role, content: h.content }));
-        // 把历史插到 system 和当前用户消息之间
-        const systemMsgs = chatMessages.filter(m => m.role === 'system');
-        const nonSystemMsgs = chatMessages.filter(m => m.role !== 'system');
-        chatMessages = [...systemMsgs, ...historyMessages, ...nonSystemMsgs];
-        log.INFO(`多轮对话: session=${sessionId} 加载历史 ${history.length} 条，取最近 ${recent.length} 条`);
-      }
+    if (!isNewSession && history.length > 0) {
+      const recent = history.slice(-10);
+      const historyMessages = recent.map(h => ({ role: h.role, content: h.content }));
+      // 把历史插到 system 和当前用户消息之间
+      const systemMsgs = chatMessages.filter(m => m.role === 'system');
+      const nonSystemMsgs = chatMessages.filter(m => m.role !== 'system');
+      chatMessages = [...systemMsgs, ...historyMessages, ...nonSystemMsgs];
+      log.INFO(`多轮对话: session=${sessionId} 加载历史 ${history.length} 条，取最近 ${recent.length} 条`);
     }
 
     // ========== LLM 流式生成（API Key 未配置时自动 mock 降级）==========
@@ -137,10 +190,10 @@ router.post('/stream', async (req: Request, res: Response) => {
     const ragUsed = ragSources.length > 0;
 
     // 保存 user 消息
-    await saveConversation(sessionId, 'user', userQuestion, false);
+    await saveConversation(sessionId, 'user', userQuestion, false, uid);
 
     // 保存 assistant 回复（拿到刚生成的完整内容）
-    const assistantConvId = await saveConversation(sessionId, 'assistant', fullAssistantReply, ragUsed);
+    const assistantConvId = await saveConversation(sessionId, 'assistant', fullAssistantReply, ragUsed, uid);
 
     // 保存 RAG 引用来源
     if (ragUsed) {
@@ -237,7 +290,7 @@ async function streamFromDashScope(
       'Content-Type': 'application/json',
       Authorization: `Bearer ${apiKey}`,
     },
-    body: JSON.stringify({ model, stream: true, messages }),
+    body: JSON.stringify({ model, stream: true, max_tokens: DASHSCOPE_MAX_TOKENS, messages }),
   });
 
   if (!upstream.ok || !upstream.body) {

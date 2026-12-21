@@ -94,9 +94,14 @@ export async function buildGuideReply(
   return new Promise((resolve, reject) => {
     void (async () => {
       try {
+        const token = localStorage.getItem('token');
         const response = await fetch(`${API_BASE_URL}/api/v1/chat/stream`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-Trace-Id': getTraceId() },
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Trace-Id': getTraceId(),
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
           body: JSON.stringify({ message: question })
         });
 
