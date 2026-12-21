@@ -1,0 +1,9 @@
+node_modules
+dist
+dist-ssr
+.vscode
+# 本地私密配置不进入构建上下文（构建期通过 --build-arg 注入 VITE_ 变量）
+.env.local
+.env.*.local
+.env.development
+.env.production

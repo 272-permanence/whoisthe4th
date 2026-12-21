@@ -1,0 +1,142 @@
+# 景区导览 AI 数字人 · 交付版一键编排（老师端使用：镜像已随包提供，无需联网构建）
+# 用法：先 load-images 导入镜像，再 docker compose up -d（start.bat / start.sh 已自动完成）
+name: scenic-ai
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: scenic-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+      MYSQL_DATABASE: scenic_ai
+      TZ: Asia/Shanghai
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./sql/01_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ./sql/02_poi_route_seed.sql:/docker-entrypoint-initdb.d/02_poi_route_seed.sql:ro
+      - ./sql/02_schema_lost_found.sql:/docker-entrypoint-initdb.d/02_schema_lost_found.sql:ro
+      - ./sql/03_log_schema.sql:/docker-entrypoint-initdb.d/03_log_schema.sql:ro
+      - ./sql/03_seed_home_guide.sql:/docker-entrypoint-initdb.d/03_seed_home_guide.sql:ro
+      - ./sql/04_product_like.sql:/docker-entrypoint-initdb.d/04_product_like.sql:ro
+      - ./sql/rbac.sql:/docker-entrypoint-initdb.d/rbac.sql:ro
+      - ./sql/06_product_mysql_seed.sql:/docker-entrypoint-initdb.d/06_product_mysql_seed.sql:ro
+      - ./sql/07_lost_found_snapshot.sql:/docker-entrypoint-initdb.d/07_lost_found_snapshot.sql:ro
+      - ./sql/08_auth_to_mysql.sql:/docker-entrypoint-initdb.d/08_auth_to_mysql.sql:ro
+      - ./sql/09_ensure_admin.sql:/docker-entrypoint-initdb.d/09_ensure_admin.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-u", "root"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    container_name: scenic-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.13.4
+    container_name: scenic-es
+    restart: unless-stopped
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+      - TZ=Asia/Shanghai
+    volumes:
+      - es-data:/usr/share/elasticsearch/data
+    ports:
+      - "9200:9200"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9200/_cluster/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+
+  seed:
+    image: scenic-backend:latest
+    container_name: scenic-seed
+    env_file:
+      - ./env
+    environment:
+      DB_HOST: mysql
+      DB_MASTER_HOST: mysql
+      DB_SLAVE_HOST: mysql
+      DB_MASTER_PORT: "3306"
+      DB_SLAVE_PORT: "3306"
+      REDIS_URL: redis://redis:6379
+    volumes:
+      - backend-data:/app/data
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - "node dist/jobs/registerDemoUsers.js && node dist/jobs/demoMultiSeed.js"
+
+  backend:
+    image: scenic-backend:latest
+    container_name: scenic-backend
+    restart: unless-stopped
+    env_file:
+      - ./env
+    environment:
+      DB_HOST: mysql
+      DB_MASTER_HOST: mysql
+      DB_SLAVE_HOST: mysql
+      DB_MASTER_PORT: "3306"
+      DB_SLAVE_PORT: "3306"
+      REDIS_URL: redis://redis:6379
+      ES_URL: http://elasticsearch:9200
+      FRONTEND_URL: http://localhost
+    volumes:
+      - backend-data:/app/data
+      - backend-uploads:/app/uploads
+    ports:
+      - "8000:8000"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+      seed:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
+  frontend:
+    image: scenic-frontend:latest
+    container_name: scenic-frontend
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+
+volumes:
+  mysql-data:
+  redis-data:
+  es-data:
+  backend-data:
+  backend-uploads:

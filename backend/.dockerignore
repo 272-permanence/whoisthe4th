@@ -1,0 +1,19 @@
+node_modules
+dist
+data
+logs
+*.log
+.env
+.env.*
+!.env.example
+.idea
+.vscode
+.venv
+__pycache__
+*.pyc
+# 运行时上传文件不打包，但随仓库分发的图片要保留
+uploads/*
+!uploads/home
+!uploads/home/**
+!uploads/poi
+!uploads/poi/**
