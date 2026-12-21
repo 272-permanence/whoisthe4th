@@ -8,7 +8,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { listPois, planNavigation, planFullRoute, type Poi, type NavigationResult, type TravelMode } from '../api/poi';
+import { listPois, getPoiDetail, planNavigation, planFullRoute, type Poi, type NavigationResult, type TravelMode } from '../api/poi';
 import { loadAmap, type AmapMap, type AmapMarker, type AmapNamespace, type AmapOverlay } from '../utils/amapLoader';
 import TtsAudioPlayer from '../components/common/TtsAudioPlayer.vue';
 
@@ -102,6 +102,8 @@ const destId = ref('');
 const mode = ref<TravelMode>('walking');
 const planning = ref(false);
 const errorMsg = ref('');
+/** 定位相关提示单独存放，避免定位失败覆盖终点无效/规划失败等路线错误 */
+const locateErrorMsg = ref('');
 const mapError = ref('');
 const result = ref<NavigationResult | null>(null);
 const locating = ref(false);
@@ -144,8 +146,22 @@ let lastFix: { lng: number; lat: number } | null = null;
 let lastHeading = 0;
 let renderedHeading = 0;
 
-/** 只有带坐标的景点才能参与导航 */
-const selectablePois = computed(() => pois.value.filter((poi) => poi.longitude !== null && poi.latitude !== null));
+/**
+ * 判断景点是否具备可用于导航的合法坐标
+ * @param poi 景点
+ * @returns 坐标是否有效
+ */
+function hasValidCoordinate(poi: Poi): boolean {
+  if (poi.longitude === null || poi.latitude === null || poi.longitude === undefined || poi.latitude === undefined) {
+    return false;
+  }
+  const lng = Number(poi.longitude);
+  const lat = Number(poi.latitude);
+  return Number.isFinite(lng) && Number.isFinite(lat) && !(lng === 0 && lat === 0);
+}
+
+/** 只有带合法坐标的景点才能参与导航 */
+const selectablePois = computed(() => pois.value.filter(hasValidCoordinate));
 
 /**
  * 拉取景点列表并设置默认起止点
@@ -159,13 +175,37 @@ async function loadPois(): Promise<void> {
     return;
   }
 
-  const options = selectablePois.value;
   const routeIdFromQuery = Number(route.query.routeId);
   if (Number.isFinite(routeIdFromQuery) && routeIdFromQuery > 0) {
     pendingRouteId = routeIdFromQuery;
   }
-  const destFromQuery = typeof route.query.dest === 'string' ? route.query.dest : '';
-  const matched = options.find((poi) => String(poi.id) === destFromQuery);
+  const destFromQuery = typeof route.query.dest === 'string' ? route.query.dest.trim() : '';
+  let matched =
+    destFromQuery !== ''
+      ? selectablePois.value.find((poi) => String(poi.id) === destFromQuery)
+      : undefined;
+
+  // dest 指定的景点不在列表里（如超过列表条数上限、刚新增等）时，按 ID 单独补查，保证跳转后能选中
+  if (destFromQuery !== '' && !matched) {
+    const destPoiId = Number(destFromQuery);
+    if (Number.isFinite(destPoiId) && destPoiId > 0) {
+      try {
+        const detail = await getPoiDetail(destPoiId);
+        if (detail && hasValidCoordinate(detail)) {
+          pois.value = [...pois.value.filter((poi) => poi.id !== detail.id), detail];
+          matched = detail;
+        } else {
+          errorMsg.value = '该景点暂无可用坐标，暂不支持导航，请手动选择目的地';
+        }
+      } catch {
+        errorMsg.value = '该景点已下架或不存在，无法设为导航终点，请手动选择目的地';
+      }
+    } else {
+      errorMsg.value = '导航目的地参数不合法，请手动选择目的地';
+    }
+  }
+
+  const options = selectablePois.value;
   if (matched) {
     destId.value = String(matched.id);
   }
@@ -313,13 +353,13 @@ function drawRoute(nav: NavigationResult): void {
  * @returns Promise<void>
  */
 async function locateMe(): Promise<void> {
-  errorMsg.value = '';
+  locateErrorMsg.value = '';
   if (!('geolocation' in navigator)) {
-    errorMsg.value = '当前浏览器不支持定位';
+    locateErrorMsg.value = '当前浏览器不支持定位';
     return;
   }
   if (!window.isSecureContext) {
-    errorMsg.value = '定位需要 HTTPS 或 localhost 访问，当前地址不安全';
+    locateErrorMsg.value = '定位需要 HTTPS 或 localhost 访问，当前地址不安全';
     return;
   }
   if (locationWatchId !== null) {
@@ -347,6 +387,7 @@ async function locateMe(): Promise<void> {
       lastHeading = heading;
       myLocation.value = { lng, lat };
       locating.value = false;
+      locateErrorMsg.value = '';
       // 模拟步行时由模拟点接管标记，避免两个来源互相覆盖
       if (simulating.value) return;
       updateMyMarker(lng, lat, heading);
@@ -357,7 +398,7 @@ async function locateMe(): Promise<void> {
     },
     (error) => {
       locating.value = false;
-      errorMsg.value =
+      locateErrorMsg.value =
         error.code === error.PERMISSION_DENIED
           ? '定位权限被拒绝，请在浏览器设置中允许后重试'
           : '定位失败，请检查系统定位服务或稍后重试';
@@ -1071,6 +1112,7 @@ onBeforeUnmount(() => {
     </div>
 
     <p v-if="errorMsg" class="state error">{{ errorMsg }}</p>
+    <p v-if="locateErrorMsg" class="state notice">{{ locateErrorMsg }}</p>
     <p v-if="noticeMsg" class="state notice">{{ noticeMsg }}</p>
     <p v-if="mapError" class="state error">地图不可用：{{ mapError }}（仍可正常规划路线）</p>
 

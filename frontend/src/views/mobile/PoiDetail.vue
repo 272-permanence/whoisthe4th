@@ -38,9 +38,14 @@ function formatCoordinate(item: Poi): string {
   return `${lng.toFixed(6)}, ${lat.toFixed(6)}`;
 }
 
-/** 是否具备可用坐标，决定导航按钮是否可点 */
+/** 是否具备可用坐标，决定导航按钮是否可点（注意 Number(null) === 0 会被误判为有效） */
 function hasCoordinate(item: Poi): boolean {
-  return Number.isFinite(Number(item.longitude)) && Number.isFinite(Number(item.latitude));
+  if (item.longitude === null || item.latitude === null || item.longitude === undefined || item.latitude === undefined) {
+    return false;
+  }
+  const lng = Number(item.longitude);
+  const lat = Number(item.latitude);
+  return Number.isFinite(lng) && Number.isFinite(lat) && !(lng === 0 && lat === 0);
 }
 
 /** 加载景点详情 */
@@ -114,6 +119,7 @@ onMounted(loadDetail);
         >
           用 AI 导航带我去
         </button>
+        <p v-if="!hasCoordinate(poi)" class="poi-actions__hint">该景点暂无坐标，暂不支持导航</p>
         <button class="poi-actions__ghost" type="button" @click="router.push('/pois')">
           查看全部景点
         </button>
@@ -236,6 +242,12 @@ onMounted(loadDetail);
 .poi-actions__primary:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+.poi-actions__hint {
+  margin: -2px 0 0;
+  font-size: 12px;
+  color: var(--color-text-3, #6b7470);
 }
 
 .poi-detail__ghost,
