@@ -178,6 +178,28 @@ export async function syncApi(): Promise<SyncResult> {
   });
 }
 
+/** 千万级压测索引灌数进度 */
+export interface SeedResult {
+  running: boolean;
+  total: number;
+  done: number;
+  index: string;
+  startedAt?: string;
+  finishedAt?: string;
+  error?: string;
+}
+
+/**
+ * 启动千万级压测数据灌入（admin，后台执行，支持断点续传）
+ * @param count 目标总条数，默认 1000 万
+ */
+export async function seedApi(count = 10_000_000): Promise<SeedResult> {
+  return getJson<SeedResult>(`${API_BASE_URL}${PREFIX}/admin/seed?count=${count}`, {
+    method: 'POST',
+    headers: authHeaders()
+  });
+}
+
 /**
  * 高亮 HTML 安全化：先整体转义，再恢复后端返回的 <em> 标签
  * @param text 后端 highlight 片段

@@ -26,6 +26,13 @@
           <button class="primary-btn primary-btn--alt" :disabled="!!actionLoading || !health?.enabled" @click="runSync">
             {{ actionLoading === 'sync' ? '同步中…' : '立即同步' }}
           </button>
+          <button
+            class="primary-btn primary-btn--alt"
+            :disabled="!!actionLoading || !health?.enabled || health?.seed.running"
+            @click="runSeed"
+          >
+            {{ health?.seed.running ? '灌数中…' : '灌入千万级测试数据' }}
+          </button>
         </div>
       </div>
 
@@ -208,7 +215,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { showToast } from 'vant';
 import {
   deepPageApi,
@@ -216,6 +223,7 @@ import {
   safeHighlight,
   searchApi,
   searchHealthApi,
+  seedApi,
   syncApi,
   type DeepPageResult,
   type SearchHealth,
@@ -227,7 +235,7 @@ import {
 const health = ref<SearchHealth | null>(null);
 const healthLoading = ref(false);
 const healthError = ref('');
-const actionLoading = ref<'' | 'reindex' | 'sync'>('');
+const actionLoading = ref<'' | 'reindex' | 'sync' | 'seed'>('');
 
 /** 三个业务索引 + 压测索引的条数行 */
 const indexRows = computed(() => {
@@ -298,6 +306,47 @@ async function runSync() {
     actionLoading.value = '';
   }
 }
+
+/** 灌数进度轮询定时器（灌数在后台跑，页面只负责刷新进度） */
+let seedPollTimer: ReturnType<typeof setInterval> | null = null;
+
+/** 停止进度轮询 */
+function stopSeedPolling(): void {
+  if (seedPollTimer) {
+    clearInterval(seedPollTimer);
+    seedPollTimer = null;
+  }
+}
+
+/** 灌数期间每 5 秒刷新一次状态，任务结束后自动停止 */
+function startSeedPolling(): void {
+  if (seedPollTimer) return;
+  seedPollTimer = setInterval(() => {
+    void loadHealth().then(() => {
+      if (!health.value?.seed.running) stopSeedPolling();
+    });
+  }, 5000);
+}
+
+/** 启动千万级压测数据灌入（后端断点续传，可重复点击） */
+async function runSeed() {
+  if (actionLoading.value) return;
+  const ok = confirm('将向压测索引灌入 1000 万条演示数据（约 1.1GB 磁盘、耗时较长，可断点续传）。确定继续？');
+  if (!ok) return;
+  actionLoading.value = 'seed';
+  try {
+    await seedApi(10_000_000);
+    showToast('已开始灌数，进度每 5 秒自动刷新');
+    await loadHealth();
+    startSeedPolling();
+  } catch (error) {
+    showToast(error instanceof Error ? error.message : '启动灌数失败');
+  } finally {
+    actionLoading.value = '';
+  }
+}
+
+onUnmounted(stopSeedPolling);
 
 /** 深分页：from+size / search_after */
 async function runDeep(mode: 'from' | 'after') {
