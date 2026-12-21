@@ -6,9 +6,8 @@
  *   一条「谁能看什么、谁能改什么」的验收链路：
  *     - 后台接口：无 token → 401、普通用户 → 403、管理员 → 200
  *     - 订单归属：A 的订单 B 查不到（403）
- *     - 客服接口已补守卫：匿名 401、普通用户 403、管理员 200
- *     - 已知缺口（it.fails）：POI 写接口目前还没有鉴权守卫。
- *       用 it.fails 把「现在确实是裸的」钉住：哪天补上守卫，这条用例会失败并提醒更新文档。
+ *     - 业务写接口（POI / 路线 / 失物招领）匿名调用 → 401（成员D 已补守卫）
+ *     - 客服接口已补守卫：匿名 401、普通用户 403、管理员 200（成员A 已修复原缺口）
  */
 import { describe, it, expect } from 'vitest';
 import { api, getState } from './client.js';
@@ -79,13 +78,34 @@ describe('越权访问业务数据', () => {
   });
 });
 
-describe('已知缺口（POI 写接口，成员D 待补守卫）', () => {
-  it.fails('POI 新建接口目前没有鉴权（任何人都能改景点数据）', async () => {
-    const res = await api('/api/v1/poi', {
-      method: 'POST',
-      body: { name: `未授权景点-${Date.now()}`, category: 'test', description: '越权写入测试' },
-    });
-    expect(res.status).toBe(401);
+describe('业务写接口鉴权（成员D 已补齐守卫）', () => {
+  it('匿名调用 POI / 路线 / 失物招领写接口 → 全部 401', async () => {
+    const requests = [
+      api('/api/v1/poi', { method: 'POST', body: { name: `未授权景点-${Date.now()}`, category: 'test', description: '越权写入测试' } }),
+      api('/api/v1/poi/1', { method: 'PUT', body: { name: '越权修改景点' } }),
+      api('/api/v1/poi/1', { method: 'DELETE' }),
+      api('/api/v1/routes', { method: 'POST', body: { name: '未授权路线' } }),
+      api('/api/v1/routes/1', { method: 'PUT', body: { name: '越权修改路线' } }),
+      api('/api/v1/routes/1/steps', { method: 'PUT', body: { steps: [] } }),
+      api('/api/v1/routes/1', { method: 'DELETE' }),
+      api('/api/v1/lost-found/1', { method: 'PUT', body: { title: '越权修改' } }),
+      api('/api/v1/lost-found/1/status', { method: 'PATCH', body: { status: 'resolved' } }),
+      api('/api/v1/lost-found/1', { method: 'DELETE' }),
+    ];
+    const results = await Promise.all(requests);
+    for (const res of results) expect(res.status).toBe(401);
+  });
+
+  it('普通用户调用 POI / 路线写接口 → 403', async () => {
+    const { userA } = getState();
+    const requests = [
+      api('/api/v1/poi', { method: 'POST', token: userA.token, body: { name: '越权景点', category: 'test', description: 'x' } }),
+      api('/api/v1/poi/1', { method: 'DELETE', token: userA.token }),
+      api('/api/v1/routes/1/steps', { method: 'PUT', token: userA.token, body: { steps: [] } }),
+      api('/api/v1/routes/1', { method: 'DELETE', token: userA.token }),
+    ];
+    const results = await Promise.all(requests);
+    for (const res of results) expect(res.status).toBe(403);
   });
 });
 

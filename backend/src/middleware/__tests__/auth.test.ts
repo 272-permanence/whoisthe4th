@@ -38,6 +38,7 @@ const mocks = vi.hoisted(() => ({
   verifyToken: vi.fn(), // 验 token：正常返回 payload，异常/过期时 throw
   isAccountLocked: vi.fn(), // 查锁定：返回剩余锁定毫秒数，0 表示未锁定
   getUserById: vi.fn(), // 查用户：返回用户记录，null 表示用户不存在
+  getTokenVersion: vi.fn(), // 查 token 版本：用于校验改密/登出后的旧 token
 }));
 
 // 把真实的 authService 整体替换为上面的桩，测试期间不会触达数据库
@@ -45,6 +46,7 @@ vi.mock('../../services/authService.js', () => ({
   verifyToken: mocks.verifyToken,
   isAccountLocked: mocks.isAccountLocked,
   getUserById: mocks.getUserById,
+  getTokenVersion: mocks.getTokenVersion,
 }));
 
 import { authMiddleware, requireAuth, requireRole, requireAdmin } from '../auth.js';
@@ -115,9 +117,10 @@ function catchHttpError(fn: () => void): HttpError {
 // 每条用例开始前重置桩状态，避免用例之间互相污染
 beforeEach(() => {
   vi.clearAllMocks();
-  // 默认：账号未锁定、用户存在且状态正常
+  // 默认：账号未锁定、用户存在且状态正常、token 版本匹配（payload.v 缺省按 0 处理）
   mocks.isAccountLocked.mockReturnValue(0);
   mocks.getUserById.mockResolvedValue({ uid: 1, username: 'admin', role: 'admin', status: 'active' });
+  mocks.getTokenVersion.mockReturnValue(0);
 });
 
 describe('requireAuth - 必须登录', () => {

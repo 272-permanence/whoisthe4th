@@ -99,20 +99,29 @@ describe('商品', () => {
     expect(missing.status).toBe(404);
   });
 
-  it('点赞是幂等开关：点一次 active=true，再点一次回到 false', async () => {
+  it('点赞是幂等开关：点一次 active=true，再点一次回到 false（body 里的 userId 被忽略）', async () => {
     const { userA } = getState();
     const list = await api('/api/v1/products');
     const productId = list.body.data[0].id;
     const userId = String(userA.userId);
 
-    const on = await api(`/api/v1/home/products/${productId}/like`, { method: 'POST', body: { userId } });
+    // 互动身份只认登录态 uid（或游客 X-Client-Id），body 里伪造他人 userId 应被忽略
+    const on = await api(`/api/v1/home/products/${productId}/like`, {
+      method: 'POST',
+      token: userA.token,
+      body: { userId: 'someone-else' },
+    });
     expect(on.status).toBe(200);
     expect(on.body.data.liked).toBe(true);
 
     const state = await api(`/api/v1/home/products/${productId}?userId=${userId}`);
     expect(state.body.data.liked).toBe(true);
 
-    const off = await api(`/api/v1/home/products/${productId}/like`, { method: 'POST', body: { userId } });
+    const off = await api(`/api/v1/home/products/${productId}/like`, {
+      method: 'POST',
+      token: userA.token,
+      body: { userId: 'someone-else' },
+    });
     expect(off.body.data.liked).toBe(false);
   });
 
@@ -122,12 +131,20 @@ describe('商品', () => {
     const productId = list.body.data[1]?.id ?? list.body.data[0].id;
     const userId = String(userA.userId);
 
-    await api(`/api/v1/home/products/${productId}/favorite`, { method: 'POST', body: { userId } });
+    await api(`/api/v1/home/products/${productId}/favorite`, {
+      method: 'POST',
+      token: userA.token,
+      body: { userId: 'someone-else' },
+    });
     const favorites = await api(`/api/v1/home/products/favorites?userId=${userId}`);
     expect(favorites.status).toBe(200);
     expect(favorites.body.data.some((p: any) => p.id === productId)).toBe(true);
 
-    await api(`/api/v1/home/products/${productId}/favorite`, { method: 'POST', body: { userId } });
+    await api(`/api/v1/home/products/${productId}/favorite`, {
+      method: 'POST',
+      token: userA.token,
+      body: { userId: 'someone-else' },
+    });
     const after = await api(`/api/v1/home/products/favorites?userId=${userId}`);
     expect(after.body.data.some((p: any) => p.id === productId)).toBe(false);
   });

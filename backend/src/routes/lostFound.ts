@@ -10,6 +10,7 @@ import mysql from 'mysql2/promise';
 import { ErrorCodeEnum } from '../common/errorCodes.js';
 import { createLogger } from '../common/logger.js';
 import { executeSql, executeWrite, executeReadAfterWrite } from '../lostFound/db.js';
+import { requireAuth } from '../middleware/auth.js';
 
 const log = createLogger('lostfound');
 const router = Router();
@@ -28,6 +29,27 @@ export interface LostFoundInput {
   contact?: string;
   publisher_name?: string;
   user_id?: string;
+}
+
+/**
+ * 校验当前用户是否有权修改/删除该记录：发布者本人或管理员。
+ * 返回 false 时已写入响应（404 记录不存在 / 403 无权操作）。
+ */
+async function assertOwnerOrAdmin(req: Request, res: Response, id: number): Promise<boolean> {
+  const [row] = await executeSql<mysql.RowDataPacket[]>(
+    'SELECT user_id FROM lost_found WHERE id = ?',
+    [id]
+  );
+  if (!row) {
+    res.status(404).json({ code: ErrorCodeEnum.NOT_FOUND, message: '记录不存在' });
+    return false;
+  }
+  const isOwner = row.user_id !== null && row.user_id !== undefined && String(row.user_id) === String(req.user!.uid);
+  if (!isOwner && req.user!.role !== 'admin') {
+    res.status(403).json({ code: ErrorCodeEnum.FORBIDDEN, message: '无权操作他人发布的记录' });
+    return false;
+  }
+  return true;
 }
 
 // ======================== POST / 创建 ========================
@@ -59,7 +81,8 @@ router.post('/', async (req: Request, res: Response) => {
         input.image_url ?? null,
         input.contact ?? null,
         input.publisher_name ?? null,
-        input.user_id ?? null,
+        // 发布人只认登录态，绝不采信请求体里的 user_id；未登录发布置 null
+        req.user ? String(req.user.uid) : null,
       ]
     );
 
@@ -169,7 +192,7 @@ router.get('/:id', async (req: Request, res: Response) => {
 
 // ======================== PUT /:id 更新 ========================
 
-router.put('/:id', async (req: Request, res: Response) => {
+router.put('/:id', requireAuth, async (req: Request, res: Response) => {
   try {
     const id = Number(req.params.id);
     if (!id || id < 1) {
@@ -177,15 +200,7 @@ router.put('/:id', async (req: Request, res: Response) => {
       return;
     }
 
-    // 先查是否存在
-    const [exists] = await executeSql<mysql.RowDataPacket[]>(
-      'SELECT id FROM lost_found WHERE id = ?',
-      [id]
-    );
-    if (!exists) {
-      res.status(404).json({ code: ErrorCodeEnum.NOT_FOUND, message: '记录不存在' });
-      return;
-    }
+    if (!(await assertOwnerOrAdmin(req, res, id))) return;
 
     const input = req.body as Partial<LostFoundInput>;
     const fields: string[] = [];
@@ -234,7 +249,7 @@ router.put('/:id', async (req: Request, res: Response) => {
 
 // ======================== PATCH /:id/status 改状态 ========================
 
-router.patch('/:id/status', async (req: Request, res: Response) => {
+router.patch('/:id/status', requireAuth, async (req: Request, res: Response) => {
   try {
     const id = Number(req.params.id);
     const { status } = req.body || {};
@@ -242,6 +257,7 @@ router.patch('/:id/status', async (req: Request, res: Response) => {
       res.status(400).json({ code: ErrorCodeEnum.INVALID_PARAM, message: '参数非法' });
       return;
     }
+    if (!(await assertOwnerOrAdmin(req, res, id))) return;
     const result = await executeWrite<{ affectedRows: number }>(
       'UPDATE lost_found SET status = ? WHERE id = ?',
       [status, id]
@@ -259,13 +275,14 @@ router.patch('/:id/status', async (req: Request, res: Response) => {
 
 // ======================== DELETE /:id 删除 ========================
 
-router.delete('/:id', async (req: Request, res: Response) => {
+router.delete('/:id', requireAuth, async (req: Request, res: Response) => {
   try {
     const id = Number(req.params.id);
     if (!id || id < 1) {
       res.status(400).json({ code: ErrorCodeEnum.INVALID_PARAM, message: 'id 非法' });
       return;
     }
+    if (!(await assertOwnerOrAdmin(req, res, id))) return;
     const result = await executeWrite<{ affectedRows: number }>(
       'DELETE FROM lost_found WHERE id = ?',
       [id]

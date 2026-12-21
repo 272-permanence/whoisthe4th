@@ -14,6 +14,7 @@ import { Router, type Request, type Response } from 'express';
 import { createLogger } from '../common/logger.js';
 import { executeRead, executeWrite } from '../analytics/db.js';
 import { listPois } from '../services/poiService.js';
+import { requireAuth, requireRole } from '../middleware/auth.js';
 
 type SqlParam = string | number | boolean | Date | null;
 
@@ -103,7 +104,7 @@ router.get('/:id', async (req: Request, res: Response) => {
 
 // ======================== POST / 新增 ========================
 
-router.post('/', async (req: Request, res: Response) => {
+router.post('/', requireAuth, requireRole('admin'), async (req: Request, res: Response) => {
   try {
     const input = req.body as PoiInput;
     if (!input.name?.trim()) {
@@ -131,7 +132,7 @@ router.post('/', async (req: Request, res: Response) => {
 
 // ======================== PUT /:id 修改 ========================
 
-router.put('/:id', async (req: Request, res: Response) => {
+router.put('/:id', requireAuth, requireRole('admin'), async (req: Request, res: Response) => {
   try {
     const id = Number(req.params.id);
     if (!Number.isFinite(id) || id <= 0) {
@@ -171,7 +172,7 @@ router.put('/:id', async (req: Request, res: Response) => {
 
 // ======================== DELETE /:id 软删除 ========================
 
-router.delete('/:id', async (req: Request, res: Response) => {
+router.delete('/:id', requireAuth, requireRole('admin'), async (req: Request, res: Response) => {
   try {
     const id = Number(req.params.id);
     if (!Number.isFinite(id) || id <= 0) {

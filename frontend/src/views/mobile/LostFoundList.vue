@@ -11,24 +11,26 @@ import { useRoute, useRouter } from 'vue-router';
 import { showToast, showConfirmDialog } from 'vant';
 import { getLostFoundList, updateLostFoundStatus, deleteLostFound, type LostFoundItem } from '../../api';
 import { matchedFragment, safeHighlight, searchApi, suggestApi, type SearchHit, type SearchResult } from '../../api/search';
+import { useUserStore } from '../../stores/user';
 
 const router = useRouter();
 const route = useRoute();
+const userStore = useUserStore();
 
 /** 「我的发布」模式：/lost-found?mine=1 只看当前登录用户发布的记录 */
 const mineMode = computed(() => route.query.mine === '1');
 
-/** 当前登录用户标识（发布时写入 user_id） */
+/** 当前登录用户标识（发布时写入 user_id，与后端鉴权口径一致） */
 function currentUserId(): string {
-  try {
-    const raw = localStorage.getItem('user');
-    if (!raw) return '';
-    const u = JSON.parse(raw) as { id?: number | string; username?: string };
-    const id = u?.id;
-    return id !== null && id !== undefined ? String(id) : (u?.username ?? '');
-  } catch {
-    return '';
-  }
+  return userStore.userInfo?.id ?? '';
+}
+
+/** 管理员可操作全部记录；普通用户仅能操作自己发布的记录（与后端 requireAuth + 归属校验一致） */
+function canManage(item: LostFoundItem): boolean {
+  if (!userStore.isLoggedIn) return false;
+  if (userStore.userInfo?.role === 'admin') return true;
+  const uid = currentUserId();
+  return !!uid && item.user_id !== null && item.user_id !== undefined && String(item.user_id) === uid;
 }
 
 // 当前选中的类型
@@ -298,11 +300,15 @@ async function markResolved(item: LostFoundItem) {
       title: '确认',
       message: `确认将 "${item.title}" 标记为已解决？`,
     });
+  } catch {
+    return; // 用户取消
+  }
+  try {
     await updateLostFoundStatus(item.id, 'resolved');
     showToast('已标记为解决');
     loadList(true);
-  } catch (_) {
-    // 用户取消
+  } catch (err: unknown) {
+    showToast(err instanceof Error ? err.message : '标记失败，请稍后重试');
   }
 }
 
@@ -312,11 +318,15 @@ async function doDelete(item: LostFoundItem) {
       title: '确认',
       message: `确认删除 "${item.title}"？此操作不可恢复。`,
     });
+  } catch {
+    return; // 用户取消
+  }
+  try {
     await deleteLostFound(item.id);
     showToast('已删除');
     loadList(true);
-  } catch (_) {
-    // 用户取消
+  } catch (err: unknown) {
+    showToast(err instanceof Error ? err.message : '删除失败，请稍后重试');
   }
 }
 
@@ -514,8 +524,8 @@ onBeforeUnmount(() => {
                       {{ row.item.status === 'resolved' ? '已解决' : '已过期' }}
                     </van-tag>
                   </span>
-                  <!-- 桌面端操作（移动端用左滑操作） -->
-                  <div class="lf-card__actions">
+                  <!-- 桌面端操作（仅发布者本人或管理员可见；移动端用左滑操作） -->
+                  <div v-if="canManage(row.item)" class="lf-card__actions">
                     <button
                       v-if="row.item.status === 'open'"
                       type="button"
@@ -536,8 +546,8 @@ onBeforeUnmount(() => {
               </div>
             </div>
 
-            <!-- 右侧滑动操作 -->
-            <template #right>
+            <!-- 右侧滑动操作（仅发布者本人或管理员可见） -->
+            <template v-if="canManage(row.item)" #right>
               <van-button
                 v-if="row.item.status === 'open'"
                 square

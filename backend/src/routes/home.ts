@@ -212,6 +212,16 @@ router.get('/products/:id', async (req: Request, res: Response) => {
   }
 });
 
+/**
+ * 互动身份：登录用户按 uid，游客按 X-Client-Id（与 order.ts 的 ownerKey 一致）。
+ * 不采信请求体里的 userId，避免冒充他人点赞/收藏。
+ */
+function reactionIdentity(req: Request): string {
+  if (req.user) return String(req.user.uid);
+  const clientId = (req.get('x-client-id') ?? '').trim().slice(0, 64);
+  return clientId || 'anonymous';
+}
+
 // ======================== POST /products/:id/like 点赞（MySQL 持久化 + 去重） ========================
 router.post('/products/:id/like', async (req: Request, res: Response) => {
   const id = Number(req.params.id);
@@ -224,7 +234,7 @@ router.post('/products/:id/like', async (req: Request, res: Response) => {
       res.status(404).json({ code: 40400, message: '商品不存在' });
       return;
     }
-    const userId = (req.body?.userId as string) || 'anonymous';
+    const userId = reactionIdentity(req);
     const { active, count } = await toggleProductReaction(id, userId, 'like');
     res.json({
       code: 0,
@@ -249,7 +259,7 @@ router.post('/products/:id/favorite', async (req: Request, res: Response) => {
       res.status(404).json({ code: 40400, message: '商品不存在' });
       return;
     }
-    const userId = (req.body?.userId as string) || 'anonymous';
+    const userId = reactionIdentity(req);
     const { active, count } = await toggleProductReaction(id, userId, 'favorite');
     res.json({
       code: 0,

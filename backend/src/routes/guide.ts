@@ -10,12 +10,13 @@
  *   DELETE /api/v1/routes/:id          软删除（status=0）
  *   PUT    /api/v1/routes/:id/steps    整体替换途经 POI 链（全量覆盖 route_poi）
  *
- *   注意：当前接口不校验 JWT（等成员C的 auth 中间件落地后挂上去）。
+ *   鉴权：读接口公开；写接口（新增/修改/删除/替换步骤）仅管理员可调用。
  */
 
 import { Router, type Request, type Response } from 'express';
 import { createLogger } from '../common/logger.js';
 import { executeRead, executeWrite } from '../analytics/db.js';
+import { requireAuth, requireRole } from '../middleware/auth.js';
 
 type SqlParam = string | number | boolean | Date | null;
 
@@ -132,7 +133,7 @@ router.get('/:id', async (req: Request, res: Response) => {
 
 // ======================== POST / 新增 ========================
 
-router.post('/', async (req: Request, res: Response) => {
+router.post('/', requireAuth, requireRole('admin'), async (req: Request, res: Response) => {
   try {
     const input = req.body as RouteInput;
     if (!input.name?.trim()) {
@@ -162,7 +163,7 @@ router.post('/', async (req: Request, res: Response) => {
 
 // ======================== PUT /:id 修改 ========================
 
-router.put('/:id', async (req: Request, res: Response) => {
+router.put('/:id', requireAuth, requireRole('admin'), async (req: Request, res: Response) => {
   try {
     const id = Number(req.params.id);
     if (!Number.isFinite(id) || id <= 0) {
@@ -212,7 +213,7 @@ router.put('/:id', async (req: Request, res: Response) => {
 
 // ======================== DELETE /:id 软删除 ========================
 
-router.delete('/:id', async (req: Request, res: Response) => {
+router.delete('/:id', requireAuth, requireRole('admin'), async (req: Request, res: Response) => {
   try {
     const id = Number(req.params.id);
     if (!Number.isFinite(id) || id <= 0) {
@@ -231,7 +232,7 @@ router.delete('/:id', async (req: Request, res: Response) => {
 // 请求体：{ steps: [{ poi_id: 1, stay_minutes: 15 }, ...] }
 // 先清旧的 route_poi，再全量插入新的
 
-router.put('/:id/steps', async (req: Request, res: Response) => {
+router.put('/:id/steps', requireAuth, requireRole('admin'), async (req: Request, res: Response) => {
   try {
     const id = Number(req.params.id);
     if (!Number.isFinite(id) || id <= 0) {

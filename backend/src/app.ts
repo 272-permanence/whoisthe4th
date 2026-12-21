@@ -221,8 +221,8 @@ app.use('/api/v1/cs', csRouter);
 
 // 成员D：商品订单 + mock 支付链路（真实渠道接入见 services/payment/provider.ts）
 app.use('/api/v1/orders', orderRouter);
-// mock 收银回调仅在模拟支付模式挂载；换成真实 provider 后由各自的验签通知接口接管
-if (getPaymentProvider().name === 'mock') {
+// mock 收银回调仅在模拟支付模式且非生产环境挂载；换成真实 provider 后由各自的验签通知接口接管
+if (getPaymentProvider().name === 'mock' && process.env.NODE_ENV !== 'production') {
   app.use('/api/v1/payments', paymentRouter);
 }
 
