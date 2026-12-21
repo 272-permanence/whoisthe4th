@@ -8,7 +8,7 @@
  *              数字人播报并同步口型。文字提问与语音提问共用同一条链路。
  *              数字人优先使用 Live2D 模型渲染口型，模型不可用时降级为 Canvas 数字人。
  */
-import { computed, ref, onMounted } from 'vue'
+import { computed, ref, watch, onMounted } from 'vue'
 import ConversationList from '../components/interaction/ConversationList.vue'
 import Avatar from '../components/common/Avatar.vue'
 import Live2dAvatar from '../components/interaction/Live2dAvatar.vue'
@@ -19,6 +19,14 @@ import { useAudioCapture } from '../composables/useAudioCapture'
 import { useTtsStream } from '../composables/useTtsStream'
 import type { ChatRole, ChatTurn } from '../types/interaction'
 import { buildGuideReply } from '../utils/guideReply'
+import {
+  clearCachedTurns,
+  getChatSessionId,
+  loadCachedTurns,
+  resetChatSession,
+  saveCachedTurns,
+  saveChatSessionId
+} from '../utils/chatPersistence'
 import { trackAutoBind, trackClick } from '../utils/track'
 
 /** 常用问题快捷选项，方便无麦克风时演示 */
@@ -27,6 +35,8 @@ const PRESET_QUESTIONS = ['西湖有哪些必看景点？', '雷峰塔有什么�
 const turns = ref<ChatTurn[]>([])
 const isRecognizing = ref(false)
 const pipelineError = ref('')
+/** 当前会话 ID：与后端多轮对话上下文、本地对话记录一一对应 */
+const chatSessionId = ref(getChatSessionId())
 /** 数字人是否使用 Live2D 渲染，加载失败后置为 false 并降级为 Canvas 数字人 */
 const useLive2d = ref(true)
 /** Live2D 降级原因，用于在界面上说明当前渲染方式 */
@@ -133,6 +143,14 @@ async function askQuestion(question: string): Promise<void> {
       // 错误处理
       (err) => {
         pipelineError.value = err
+      },
+      {
+        sessionId: chatSessionId.value,
+        // 后端确认的会话 ID 落盘，下次提问沿用它继续多轮对话
+        onSessionId: (id) => {
+          chatSessionId.value = id
+          saveChatSessionId(id)
+        }
       }
     )
     // 流式结束后，把完整文本写入对话记录
@@ -142,6 +160,19 @@ async function askQuestion(question: string): Promise<void> {
     turns.value[assistantTurnIndex].text = `抱歉，${msg}`
     pipelineError.value = msg
   }
+}
+
+/**
+ * 清空对话记录并开启新会话（同时重置后端多轮对话上下文）
+ */
+function clearConversation(): void {
+  if (isStreaming.value) {
+    stopSpeaking()
+  }
+  turns.value = []
+  pipelineError.value = ''
+  clearCachedTurns()
+  chatSessionId.value = resetChatSession()
 }
 
 /**
@@ -166,8 +197,20 @@ async function handleSpeechEnd(wav: Blob): Promise<void> {
   }
 }
 
-// 页面挂载时自动绑定 data-track 埋点
+/**
+ * 对话记录变化时写入本地缓存，退出页面 / 刷新浏览器后重新进入仍可查看
+ */
+watch(
+  turns,
+  (value) => {
+    saveCachedTurns(value)
+  },
+  { deep: true }
+)
+
+// 页面挂载时恢复上次对话记录，并自动绑定 data-track 埋点
 onMounted(() => {
+  turns.value = loadCachedTurns()
   trackAutoBind()
 })
 </script>
@@ -175,8 +218,16 @@ onMounted(() => {
 <template>
   <div class="interaction-page">
     <header class="interaction-page__header">
-      <h1 class="interaction-page__title">景区导览 AI 数字人</h1>
-      <p class="interaction-page__subtitle">成员A · 多模态语音交互引擎：语音识别 + 流式语音合成 + 口型同步</p>
+      <div class="interaction-page__heading">
+        <h1 class="interaction-page__title">景区导览 AI 数字人</h1>
+        <p class="interaction-page__subtitle">成员A · 多模态语音交互引擎：语音识别 + 流式语音合成 + 口型同步</p>
+      </div>
+      <button
+        class="interaction-page__reset"
+        type="button"
+        :disabled="turns.length === 0"
+        @click="clearConversation"
+      >清空对话记录</button>
     </header>
     <section class="interaction">
     <aside class="interaction__avatar">
@@ -229,8 +280,32 @@ onMounted(() => {
 
 .interaction-page__header {
   display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.interaction-page__heading {
+  display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.interaction-page__reset {
+  flex-shrink: 0;
+  padding: 8px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 197, 255, 0.35);
+  background: rgba(148, 197, 255, 0.08);
+  color: #b9d4f2;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.interaction-page__reset:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .interaction-page__title {

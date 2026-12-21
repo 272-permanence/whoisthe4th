@@ -15,6 +15,14 @@ import { useAudioCapture } from '../../composables/useAudioCapture';
 import { useTtsStream } from '../../composables/useTtsStream';
 import { transcribeAudio } from '../../api/asrTts';
 import { buildGuideReply } from '../../utils/guideReply';
+import {
+  clearCachedTurns,
+  getChatSessionId,
+  loadCachedTurns,
+  resetChatSession,
+  saveCachedTurns,
+  saveChatSessionId,
+} from '../../utils/chatPersistence';
 import { trackAutoBind, trackClick } from '../../utils/track';
 import type { ChatRole, ChatTurn } from '../../types/interaction';
 
@@ -28,6 +36,8 @@ const turns = ref<ChatTurn[]>([]);
 const isRecognizing = ref(false);
 const pipelineError = ref('');
 const inputText = ref('');
+/** 当前会话 ID：与后端多轮对话上下文、本地对话记录一一对应 */
+const chatSessionId = ref(getChatSessionId());
 /** 对话气泡滚动容器的 ref，用于自动滚到底 */
 const listRef = ref<HTMLElement | null>(null);
 /** 每轮 AI 回复的评分状态：{ turnId: 'positive' | 'negative' | null } */
@@ -62,6 +72,8 @@ function onResize(): void {
   isDesktop.value = window.innerWidth >= 960;
 }
 onMounted(() => {
+  // 恢复上次的对话记录：退出页面 / 刷新浏览器后回来仍能看到历史内容
+  turns.value = loadCachedTurns();
   trackAutoBind();
   window.addEventListener('resize', onResize);
 });
@@ -124,6 +136,17 @@ watch(
 );
 
 /**
+ * 对话记录变化时写入本地缓存，退出页面 / 刷新浏览器后重新进入仍可查看
+ */
+watch(
+  turns,
+  (value) => {
+    saveCachedTurns(value);
+  },
+  { deep: true }
+);
+
+/**
  * 提问：写入对话记录并让数字人播报回答
  */
 async function askQuestion(question: string): Promise<void> {
@@ -146,7 +169,15 @@ async function askQuestion(question: string): Promise<void> {
     const fullText = await buildGuideReply(
       trimmed,
       (sentence) => speak(sentence),
-      (err) => { pipelineError.value = err; }
+      (err) => { pipelineError.value = err; },
+      {
+        sessionId: chatSessionId.value,
+        // 后端确认的会话 ID 落盘，下次提问沿用它继续多轮对话
+        onSessionId: (id) => {
+          chatSessionId.value = id;
+          saveChatSessionId(id);
+        },
+      }
     );
     turns.value[assistantIndex].text = fullText;
   } catch (error) {
@@ -154,6 +185,18 @@ async function askQuestion(question: string): Promise<void> {
     turns.value[assistantIndex].text = `抱歉，${msg}`;
     pipelineError.value = msg;
   }
+}
+
+/**
+ * 清空对话记录并开启新会话（同时重置后端多轮对话上下文）
+ */
+function clearConversation(): void {
+  if (isStreaming.value) stopSpeaking();
+  turns.value = [];
+  ratedTurns.value = {};
+  pipelineError.value = '';
+  clearCachedTurns();
+  chatSessionId.value = resetChatSession();
 }
 
 /**
@@ -263,6 +306,13 @@ async function onRate(turnId: string, rating: 'positive' | 'negative'): Promise<
         type="button"
         @click="stopSpeaking"
       >■ 停止播报</button>
+      <button
+        class="mobile-chat__reset"
+        type="button"
+        title="清空对话记录，开启新会话"
+        :disabled="turns.length === 0"
+        @click="clearConversation"
+      >清空</button>
     </header>
 
     <!-- 对话气泡列表 -->
@@ -448,6 +498,23 @@ async function onRate(turnId: string, rating: 'positive' | 'negative'): Promise<
   color: #fff;
   font-size: 12px;
   cursor: pointer;
+}
+
+/* 清空对话记录（同时开启新会话） */
+.mobile-chat__reset {
+  flex-shrink: 0;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: transparent;
+  color: #fff;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.mobile-chat__reset:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 /* ===== 对话列表 ===== */
@@ -818,6 +885,11 @@ async function onRate(turnId: string, rating: 'positive' | 'negative'): Promise<
     border-color: rgba(196, 95, 85, 0.45);
     background: rgba(196, 95, 85, 0.08);
     color: var(--color-danger);
+  }
+
+  .mobile-chat__reset {
+    border-color: rgba(82, 111, 97, 0.35);
+    color: var(--color-text-2);
   }
 
   .mobile-chat__list {

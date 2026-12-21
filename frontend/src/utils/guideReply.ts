@@ -34,6 +34,14 @@ function stripAsterisks(text: string): string {
  */
 export type SentenceCallback = (sentence: string, fullText: string) => void
 
+/** 多轮对话可选项 */
+export interface GuideReplyOptions {
+  /** 会话 ID：同一个 ID 的多次提问会被后端拼上历史消息，实现上下文记忆 */
+  sessionId?: string
+  /** 后端确认的会话 ID，首次提问时用于落盘，后续提问复用 */
+  onSessionId?: (sessionId: string) => void
+}
+
 /**
  * 从 SSE 流中解析事件
  * @param chunk 原始文本块
@@ -84,12 +92,14 @@ export function splitSentences(text: string): string[] {
  * @param question 用户提问（可来自语音识别结果或文字输入）
  * @param onSentence 分句回调，每生成一个完整句子时触发
  * @param onError 错误回调
+ * @param options 多轮对话选项（会话 ID 等）
  * @returns 完整回答文本（Promise 在流结束时 resolve）
  */
 export async function buildGuideReply(
   question: string,
   onSentence?: SentenceCallback,
-  onError?: (error: string) => void
+  onError?: (error: string) => void,
+  options: GuideReplyOptions = {}
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     void (async () => {
@@ -102,7 +112,8 @@ export async function buildGuideReply(
             'X-Trace-Id': getTraceId(),
             ...(token ? { Authorization: `Bearer ${token}` } : {}),
           },
-          body: JSON.stringify({ message: question })
+          // 带上 sessionId，后端会把该会话的历史消息一并作为上下文传给大模型
+          body: JSON.stringify({ message: question, sessionId: options.sessionId })
         });
 
         if (!response.ok) {
@@ -154,6 +165,10 @@ export async function buildGuideReply(
                     }
                   }
                 } else if (event === SSE_EVENT_DONE) {
+                  // 后端确认的会话 ID 回传给调用方，用于下次提问沿用同一段上下文
+                  if (typeof json.sessionId === 'string' && json.sessionId !== '') {
+                    options.onSessionId?.(json.sessionId);
+                  }
                   // 流结束，如果有 fullContent 则以它为准
                   if (json.fullContent) {
                     fullText = json.fullContent;
