@@ -71,3 +71,7 @@ _diag-*.png
 # Docker 部署：运行期 env（含真实密钥）与打包产物
 deploy/docker/env
 deploy/docker/out/
+
+# 大体积离线交付包（超过 GitHub 单文件 100MB 限制，仅本地交付）
+24级5班第八组-西湖景区导览AI数字人系统/运行维护/scenic-ai-deploy.zip
+24级5班第八组-西湖景区导览AI数字人系统/源程序/源程序工程.zip
