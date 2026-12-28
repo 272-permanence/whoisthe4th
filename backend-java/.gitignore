@@ -1,0 +1,15 @@
+# Maven 构建产物
+target/
+
+# 本地密钥配置（绝不进仓库，照抄 backend/.env.example 模板）
+application-dev.yml
+.env
+.env.local
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.settings/
+.project/
+.classpath/

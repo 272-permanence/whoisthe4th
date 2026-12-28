@@ -1,0 +1,88 @@
+# ============================================================
+# 景区导览 AI 数字人后端（Spring Boot 重写版）主配置
+# 负责人：第八组（成员D · 公共骨架）
+# 规则（《开工手册》第一部分第 1 条）：密钥全部走环境变量，禁止硬编码。
+# 环境变量名照抄 Express 版 backend/.env.example，四人本机 .env 不进仓库。
+# ============================================================
+server:
+  # 全组统一后端端口 8000（项目硬约束），与 Express 版同端口，前端零改动
+  port: ${PORT:8000}
+
+spring:
+  application:
+    name: backend-java
+
+  mvc:
+    # 未映射路径走 NoHandlerFoundException，由 GlobalExceptionHandler 统一转 404 + NOT_FOUND
+    throw-exception-if-no-handler-found: true
+  web:
+    resources:
+      # 关闭静态资源兜底，避免 /api/v1/** 落到 ResourceHttpRequestHandler
+      add-mappings: false
+
+  # ---------- 数据源：主从读写分离（主 3306 写 / 从 3308 读，无从库时单库降级） ----------
+  # Express 版实际默认 DB_MASTER_PORT=3306、DB_SLAVE_PORT=3306（单实例）；
+  # 此处默认 3306/3306，成员可在本机环境变量改为 3308 验证读写分离链路。
+  datasource:
+    hikari:
+      # HikariCP（《开工手册》指定）
+      maximum-pool-size: 20
+      minimum-idle: 5
+      pool-name: ScenicHikariPool
+
+  # ---------- Jackson：日期/序列化默认与 Express JSON 对齐 ----------
+  jackson:
+    default-property-inclusion: non_null
+
+  # ---------- 文件上传上限（对齐 UPLOAD_MAX_BYTES=20MB） ----------
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 20MB
+
+# ---------- 跨域配置（对齐 Express 版 config.cors） ----------
+cors:
+  # 默认只放行前端地址与额外配置；true 仅本地排查，生产必须 false（对应 CORS_ALLOW_ALL）
+  allow-all: ${CORS_ALLOW_ALL:false}
+  # 逗号分隔的额外来源（对应 CORS_ORIGINS）；FRONTEND_URL 自动并入
+  origins: ${FRONTEND_URL:http://localhost:5173},${CORS_ORIGINS:}
+
+# ---------- JWT（成员C 后台基石模块，密钥走环境变量） ----------
+jwt:
+  # 至少 32 字节；示例值仅开发用，生产必须替换（对齐 Express checkSecurityConfig）
+  secret: ${JWT_SECRET:scenic-ai-dev-secret-change-in-production-2026}
+  # Token 有效期（对齐 JWT_EXPIRES_IN=7d）
+  expires-in: ${JWT_EXPIRES_IN:7d}
+
+# ---------- Redis（日志 Stream / 大屏 Pub/Sub / 秒杀锁） ----------
+redis:
+  enabled: ${REDIS_ENABLED:true}
+  url: ${REDIS_URL:redis://127.0.0.1:6379}
+  # 日志 Stream 键名与消费者组（与 Express 版 logQueue 对齐，黑盒测试 06-trace-log-flow 依赖）
+  log-stream: ${REDIS_LOG_STREAM:scenic:log:stream}
+  log-group: ${REDIS_LOG_GROUP:log-writer}
+  stats-channel: ${REDIS_STATS_CHANNEL:scenic:stats}
+  stats-lock-key: ${REDIS_STATS_LOCK_KEY:scenic:stats:pusher}
+
+# ---------- Elasticsearch（成员C 搜索模块） ----------
+es:
+  enabled: ${ES_ENABLED:true}
+  url: ${ES_URL:http://127.0.0.1:9200}
+
+# ---------- MyBatis-Plus（实体按 backend/sql 14 个脚本建，不重新设计表） ----------
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    db-config:
+      # 项目无物理外键（应用层逻辑外键，见 sql/11_drop_physical_fk.sql）
+      logic-delete-field: deleted
+
+# ---------- 日志：MDC traceId 自动注入每条日志 ----------
+logging:
+  pattern:
+    # 对齐 Express 版 Pino extendContext({traceId})：每条日志都带 traceId 前缀
+    console: "%d{HH:mm:ss.SSS} %-5level [%X{traceId:-}] %logger{36} - %msg%n"
+  level:
+    root: info
+    com.eight.scenic: debug
