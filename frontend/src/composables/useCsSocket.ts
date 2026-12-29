@@ -4,6 +4,22 @@
  * @date 2026-11-17
  * @description 封装 socket.io-client，供用户端客服聊天页 + 客服工作台复用。
  *              核心职责：连接管理、身份注册、消息收发、连接状态追踪。
+ *
+ * ============================== 答辩速记（前后端事件对应） ==============================
+ * 连接目标：API_BASE_URL + namespace /cs（socket.io-client io(url + CS_NAMESPACE)）。
+ * 事件名常量 EVENTS 必须与后端 backend/src/ws/types.ts 的 ClientEvents/ServerEvents 完全一致：
+ *   客户端发 → 后端 ws/index.ts 监听：
+ *     cs:register   → handleRegister（用户/客服注册；客服带 token 由后端验 JWT admin）
+ *     cs:user:send  → handleUserSend（用户发消息：限长 1000、1 秒最多 5 条、内存+落库）
+ *     cs:agent:send → handleAgentSend（客服发消息）
+ *     cs:agent:join / cs:agent:leave → 客服接入/结束服务
+ *   后端回推 → 客户端 on 监听：
+ *     cs:registered / cs:new_message / cs:user_list / cs:user_online / cs:user_offline 等
+ * 两个页面共用：
+ *   CustomerService.vue（用户端，自动匿名连接，可带登录 userId/token）
+ *   CsWorkbench.vue（管理员端，必须 admin 登录，token 传给后端校验身份）
+ * 状态：status 反映 connecting/connected/disconnected/error，页面据此展示连接状态。
+ * 边界：HTTP 的 /api/v1/cs/* 只给管理员初始拉列表/历史，实时收发全走这里的长连接。
  */
 import { ref, readonly } from 'vue';
 import { io, type Socket } from 'socket.io-client';

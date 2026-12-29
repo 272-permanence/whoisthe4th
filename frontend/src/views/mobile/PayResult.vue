@@ -4,6 +4,16 @@
  * @author 第八组（成员D）
  * @date 2026-12-01
  * @description 以服务端订单状态为准展示结果；待支付状态自动轮询等待回调入账。
+ *
+ * ============================== 答辩速记（调用链） ==============================
+ * 路由 /pay-result/:orderNo（MockCashier 支付后跳入）
+ * onMounted → fetchOrder(orderNo) → GET /api/v1/orders/:orderNo
+ *   → 后端 mustGetOwnOrder 校验归属 → 返回订单（status: pending/paid/closed）
+ *   → 页面按服务端状态展示成功/失败/处理中；若仍 pending，则定时轮询 fetchOrder 等回调入账。
+ * 支付成功（status==='paid'）时调 trackPurchase(...)（utils/track.ts）上报购买转化埋点
+ *   → POST /api/v1/logs/operation（action='purchase'）→ 后端日志队列 → operation_log，
+ *   供数据看板/行为分析统计购买漏斗。
+ * 【易错点】页面不自己改支付状态，只展示服务端返回的 status；离开页面时清理定时器/监听。
  */
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';

@@ -4,6 +4,20 @@
  *              成员A/B/C 已有自己的 api/* 文件，这里聚合 + 新增失物招领模块
  * @author 第八组（成员D）
  * @date 2026-10-27
+ *
+ * ============================== 答辩速记（失物招领 API 链路） ==============================
+ * 本文件 L59 起是失物招领全部接口函数，统一走 common/request.ts 的 axios 实例：
+ *   request 拦截器自动从 userStore/localStorage 取 token 加 Authorization: Bearer
+ *   response 拦截器判断 code===0 就解包返回 data，否则抛 Error(message)，401 清 token。
+ * 页面调用对应关系：
+ *   LostFoundList.vue：getLostFoundList() → GET /api/v1/lost-found
+ *                      updateLostFoundStatus() → PATCH /api/v1/lost-found/:id/status
+ *                      deleteLostFound() → DELETE /api/v1/lost-found/:id
+ *   LostFoundPublish.vue：createLostFound() → POST /api/v1/lost-found
+ *   LostFoundDetail.vue ：getLostFoundById() → GET /api/v1/lost-found/:id
+ *   （updateLostFound() 是 PUT /:id，供后续编辑页使用，当前三个页面未调用）
+ * 线缆级封装差异：request.ts(axios) 没有主动注入 X-Trace-Id，后端 traceIdMiddleware
+ * 会生成新 UUID 并回写响应头；apiClient.ts(fetch) 会带 localStorage 里的 traceId。
  */
 import { httpGet, httpPost, httpPut, httpPatch, httpDelete } from '../common/request';
 

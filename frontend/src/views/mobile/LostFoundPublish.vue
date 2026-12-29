@@ -5,6 +5,21 @@
  *              图片上传：占位（后端上传接口待后续开发，当前 image_url 留空）
  * @author 第八组（成员D）
  * @date 2026-10-27
+ *
+ * ============================== 答辩速记（调用链） ==============================
+ * 进入页面 onMounted()：未登录 → showToast + router.replace('/login?redirect=/lost-found/publish')
+ *   目的：发布记录要有归属用户，避免产生 user_id=null 的匿名记录。
+ * 点击提交 → van-form @submit 触发 onSubmit()
+ *   → validate() 必填校验（标题/描述/地点/联系方式）
+ *   → createLostFound({ ...form, user_id: currentUserId() || undefined })（api/index.ts L62）
+ *   → POST /api/v1/lost-found（axios 自动带 Authorization）→ 后端 routes/lostFound.ts POST '/'
+ *   → 后端插入时 user_id 只取 req.user.uid，前端传的 user_id 只是兼容字段，不会被信任
+ *   → 成功后 toast + 800ms 后 router.back() 回列表。
+ *
+ * 答辩易错点：
+ * - 图片只做本地 FileReader 预览并提示“图片上传接口待后端实现”，没有调用上传接口。
+ * - 后端 POST '/' 没挂 requireAuth（允许游客发布），但本页会先引导登录。
+ * - 校验以服务端为准：后端还会再校验 title 非空、type 只能 lost/found。
  */
 import { reactive, ref, onMounted, onBeforeUnmount } from 'vue';
 import { useRouter } from 'vue-router';

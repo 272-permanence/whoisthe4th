@@ -5,6 +5,30 @@
  *              统一 POST 到后端 `/api/v1/logs/operation`（D 负责实现的接口）。
  * @author 第八组（成员D）
  * @date 2026-11-07
+ *
+ * ============================== 答辩速记（调用链） ==============================
+ * 【行为埋点】
+ *   页面调用 trackClick / trackLike / trackFavorite / trackShare / trackDwell / trackPurchase
+ *     → trackEvent(action, resourceId, resourceType, extra) 组装 TrackLogPayload
+ *     → sendLog(LOG_ENDPOINT, payload) 用原生 fetch 发 POST /api/v1/logs/operation
+ *       请求头：Content-Type: application/json + X-Trace-Id: getTraceId()
+ *       keepalive: true（页面关闭也能尽量发出去），不解析响应，失败只 console.warn
+ *     → 后端 routes/logs.ts POST '/operation'（限流 30 次/分，公开接口）
+ *     → saveOperationLog → logService.dispatch → logQueue.enqueueLog → Redis Stream
+ *     → 消费者 persistLog 写 MySQL operation_log
+ * 【自动绑定】
+ *   trackAutoBind() 在 document 上注册一次点击事件委托，任何带 data-track 属性的元素
+ *   （约定格式 data-track="resourceType:resourceId"）被点击都会自动 trackClick。
+ * 【错误上报】
+ *   main.ts 的 Vue errorHandler / window.onerror / unhandledrejection → trackError(error, extra)
+ *     → sendLog(ERROR_LOG_ENDPOINT, ...) POST /api/v1/logs/error
+ *     → 后端 routes/logs.ts POST '/error' → saveErrorLog → error_log。
+ * 【为什么用裸 fetch 不用 apiClient/axios】
+ *   埋点是旁路 best-effort 请求：不带 token（后端公开接口），不能触发 401 跳登录，
+ *   也不因失败影响业务；失败只 warn，避免再触发错误上报形成死循环。
+ * 【易错点】
+ *   - 后端只认请求头 X-Trace-Id，body 里的 traceId 不生效（sendLog 已显式带 header）。
+ *   - 当前用户 ID 兼容 whoisthe4th_user 和 user 两套 localStorage，未登录返回 0（游客）。
  */
 import { getTraceId } from '../common/apiClient';
 import { API_BASE_URL } from '../constants/apiConstants';

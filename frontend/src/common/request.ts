@@ -5,6 +5,22 @@
  *              - 响应拦截器：统一解包 envelope，401 自动清 token
  * @author 第八组（成员D）
  * @date 2026-10-27
+ *
+ * ============================== 答辩速记（谁在用 + 做了什么） ==============================
+ * 使用方：失物招领（api/index.ts L59 起）、后台公告/内容等走 axios 的模块。
+ * 请求拦截器（约 L48-L58）：
+ *   从 Pinia userStore.token 或 localStorage 取 token → 加 Authorization: Bearer <token>。
+ * 响应拦截器（约 L63-L90）：
+ *   后端统一返回 { code, message, data }：
+ *     code === 0 → 直接返回 payload.data（页面拿到的已是 data，不是整个 envelope）
+ *     code !== 0 → Promise.reject(Error(message))
+ *     HTTP 401  → userStore.clearToken()、提示登录过期，并 reject
+ * 与 apiClient.ts（fetch 封装）的差别（答辩易问）：
+ *   - request.ts(axios) 注入 token，但没有主动注入 X-Trace-Id；
+ *     这类请求到后端由 traceIdMiddleware 生成 UUID 并写回响应头。
+ *   - apiClient.ts(fetch) 会主动带 X-Trace-Id 并把响应头回写到 localStorage，
+ *     攻略/首页/订单等走 apiFetch；埋点 track.ts 用裸 fetch 也显式带 X-Trace-Id。
+ * 为什么统一封装：避免每个页面手写 fetch、重复拼 baseURL、重复判断 code、401 处理不一致。
  */
 import axios, { type AxiosInstance, type InternalAxiosRequestConfig, type AxiosResponse } from 'axios';
 import { API_BASE_URL } from '../constants/apiConstants';

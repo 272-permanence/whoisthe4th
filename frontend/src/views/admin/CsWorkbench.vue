@@ -7,6 +7,25 @@
  *              - 需登录且角色为 admin（路由守卫已拦截）
  *              - 进入页面自动以客服身份连接 Socket.IO
  *              - 点击用户进入对话，实时收发消息
+ *
+ * ============================== 答辩速记（双通道调用链） ==============================
+ * 路由 /admin/cs（后台管理；路由守卫已要求 admin，页面再连 Socket.IO）
+ * 1) 初始数据 REST（HTTP）：
+ *    进入页面 → apiFetch('/api/v1/cs/conversations')（或 /users）→ 后端 routes/cs.ts
+ *      整个路由先过 requireAuth + requireRole('admin')（未登录 401、非管理员 403）
+ *      GET /conversations → ws/db.listCsConversations（MySQL 从库 executeRead，含离线用户历史会话）
+ *      GET /users → ws/index.getAllOnlineUserList（内存 ws/store，含未读数）
+ * 2) 实时消息 Socket.IO：
+ *    useCsSocket().connect('agent', { nickname, token }) 连接 namespace /cs
+ *      → 后端 handleRegister 用 verifyToken + getTokenVersion 校验 JWT 且角色 admin
+ *      → AGENT_JOIN 接入用户 / AGENT_SEND 发消息 / AGENT_LEAVE 结束服务
+ *      → 消息经 ws/store 内存路由并 saveCsMessage 落 cs_message 表；
+ *        用户发来时管理员端实时收到 ServerEvents 推送。
+ * 3) 历史消息：GET /api/v1/cs/history/:userId → ws/index.getConversationHistory（内存会话）
+ * 【易错点】
+ *   - 实时聊天不走 HTTP，HTTP 只负责管理员拉列表/历史；
+ *   - 在线状态/未读数在内存，重启清空；消息表 cs_message 用于重启后回看会话列表；
+ *   - 客服身份校验依赖成员C 的 verifyToken 和 tokenVersion，普通用户无法冒充客服。
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';

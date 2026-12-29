@@ -6,6 +6,25 @@
  * @description 仿微信/支付宝收银台样式的演示页，不会产生真实扣款。
  *              「确认支付」调用 mock 回调接口模拟渠道服务器异步通知，
  *              入账流程与真实支付一致（服务端幂等状态机）。
+ *
+ * ============================== 答辩速记（调用链） ==============================
+ * 路由 /pay/:orderNo（CheckoutPage 发起支付拿到 payUrl 后跳入）
+ * 进入页面 onMounted：fetchOrder(orderNo) → GET /api/v1/orders/:orderNo
+ *   → 后端 mustGetOwnOrder 校验订单归属 → 展示订单号/商品/金额。
+ * 点「确认支付」confirmPay()
+ *   → mockNotifyPaid(orderNo)（api/order.ts）
+ *      → POST /api/v1/payments/mock/notify，body { orderNo, result:'success' }
+ *      → 后端 routes/payment.ts（仅 mock && 非生产环境挂载）
+ *        → getPaymentProvider().verifyNotify() 校验通知
+ *        → orderStore.markOrderPaid() 事务：查单 → 扣库存/加销量 → 改订单 paid（重复回调幂等）
+ *        → 提交后异步 addSeckillSold 回写秒杀销量
+ *   → 成功后 router.push('/pay-result/:orderNo') 支付结果页。
+ * 点「取消支付」/关闭 → closeOrder(orderNo) → POST /api/v1/orders/:orderNo/close
+ *   → 后端仅允许 pending 订单关闭（条件 UPDATE status='closed'）。
+ * 【易错点】
+ *   - 这个页面只是模拟渠道的“确认/取消”按钮，真实支付状态仍由后端回调决定；
+ *   - demo 中前端调 /payments/mock/notify 模拟的是“渠道服务器通知”，生产环境不挂载该路由；
+ *   - 重复点确认：后端 markOrderPaid 遇到已 paid 直接返回成功（changed:false），不会二次扣库存。
  */
 import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';

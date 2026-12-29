@@ -4,6 +4,31 @@
  * @description 覆盖日志分享的全部能力：概览、操作/错误/登录日志查询、审计、
  *              行为分析（热门景点 / 活跃时段 / 行为路径）、相关景点推荐、全链路追踪。
  *              所有数据均来自后端真实接口，无任何 mock。
+ *
+ * ============================== 答辩速记（模块边界 + 调用链） ==============================
+ * 【D 负责的部分】直接查你的 /api/v1/logs/* 接口（apiPrefix: LOGS）：
+ *   - 概览：loadOverview() → /logs/operation、/logs/error、/logs/login（pageSize=1 取 total）
+ *   - 操作日志 Tab：loadOperation() → apiFetch('/operation?...', { apiPrefix: LOGS })
+ *       → GET /api/v1/logs/operation?traceId=&apiPath=&method=&start=&end=&page=&pageSize=
+ *       → 后端 routes/logs.ts（requireAuth+requireRole('admin')）→ executeRead 从库
+ *       → { list,total,page,pageSize } → opData.value → 表格渲染
+ *   - 错误日志 Tab：loadError() → GET /api/v1/logs/error（traceId/errorType/时间）
+ *   - 登录日志 Tab：loadLogin() → GET /api/v1/logs/login（username/loginResult/时间）
+ *   - 全链路追踪 Tab：loadTrace() → GET /api/v1/logs/trace/:traceId
+ *       → 后端 Promise.all 并行查 operation_log/error_log/login_log 再按时间合并 timeline
+ *   - 表格里点 traceId → jumpTrace(id) 切到全链路 Tab 自动查询。
+ *   - 通用 run(fn)：统一 loading / errMsg / try-catch；switchTab() 按 Tab 懒加载。
+ *   注意：概览里的 operationTotal/operationToday/errorTotal/loginFail 来自 D 的 /logs/*，
+ *   但 abnormalIp（异常登录）和 topPoi（热门景点）调的是成员A 的 /analytics/*。
+ * 【成员A 负责的 Tab，不是 D 的】
+ *   - 审计 Tab：loadAudit() → /api/v1/analytics/audit/login-abnormal、/audit/sensitive-ops
+ *   - 行为分析 Tab：loadBehavior()/loadPathDetail() → /analytics/behaviors/*
+ *   - 相关推荐 Tab：loadRelated() → /analytics/*（基于同 traceId 的景点访问聚合）
+ *   答辩时要说清这些是成员A 的 analytics 接口，LogCenter 只是统一入口页面。
+ * 【易错点】
+ *   - 本页面当前没有调用 /api/v1/logs/queue（后端有队列状态接口，可用 curl 观察）。
+ *   - 日志查询走从库，刚写入的日志可能因主从延迟短暂查不到，刷新后出现。
+ *   - 查询接口全部要管理员 token（后端 L131 统一守卫），普通用户 403、未登录 401。
  */
 import { ref, onMounted, onBeforeUnmount, shallowRef, nextTick } from 'vue';
 // ECharts 按需引入：日志中心只用柱状图/折线图，避免整包打进产物

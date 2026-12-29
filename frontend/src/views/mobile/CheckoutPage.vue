@@ -5,6 +5,23 @@
  * @date 2026-12-01
  * @description 展示商品与数量，创建订单并跳转收银台。
  *              页面上的合计仅作展示，金额以服务端下单结果为准。
+ *
+ * ============================== 答辩速记（调用链） ==============================
+ * 路由 /checkout/:productId（商品详情页点“立即购买”进入）
+ * 进入页面 onMounted：fetchHomeProductDetail(id)（api/home.ts → GET /api/v1/home/products/:id）
+ *   → 展示商品名/图/价格/库存；数量选择只控制 quantity。
+ * 点击提交 onSubmit()
+ *   → createOrder(productId, quantity)（api/order.ts）
+ *      → apiFetch POST /api/v1/orders，body 只有 { productId, quantity }，不传金额！
+ *        请求头自动带 Authorization + X-Trace-Id + X-Client-Id（游客归属）
+ *      → 后端 routes/order.ts POST '/' → orderStore.createOrder()
+ *        → 校验商品/库存 + 秒杀价/限购/名额（成员C/A）→ 服务端重算 amount → INSERT orders
+ *   → startPayment(order.order_no) → POST /api/v1/orders/:orderNo/pay
+ *      → 后端 mustGetOwnOrder 校验归属 → provider.createPayment 生成 payUrl（/pay/:orderNo）
+ *   → router.push(payUrl) 进入模拟收银台 MockCashier.vue。
+ * 【为什么金额不能前端传】如果信任前端金额，用户可以改 amount=0.01 下单；所以金额只在
+ *   orderStore.createOrder 里按 product 现价/秒杀价重算。
+ * 【易错点】页面上 computed 的合计只是展示；实际订单金额以 createOrder 返回的 order.amount 为准。
  */
 import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';

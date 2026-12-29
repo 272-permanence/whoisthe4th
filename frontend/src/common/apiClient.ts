@@ -7,6 +7,25 @@
  *              EventSource 不在此封装（它只能 GET，且 URL 拼装逻辑不同）。
  * @author 第八组（成员A / 成员D traceId 改造）
  * @date 2026-10-20
+ *
+ * ============================== 答辩速记（成员D 的 traceId 改造） ==============================
+ * 本文件原本是成员A 的统一 fetch 封装，D 在其上加了全链路 traceId 透传：
+ * 1) 生成/存储：TRACE_ID_KEY='traceId'，generateTraceId() 用“时间戳-8位随机串”；
+ *    getTraceId()：localStorage 没有就生成并写入，返回当前 traceId（对外导出供 track.ts 用）。
+ * 2) 请求注入（apiFetch L84-L91）：
+ *      autoHeaders['X-Trace-Id'] = getTraceId();        // 每次请求都带
+ *      非 skipAuth 且有 token 时加 Authorization: Bearer <token>。
+ * 3) 响应回写（L103-L107）：
+ *      读取响应头 X-Trace-Id → 写回 localStorage。
+ *      后端 traceIdMiddleware 若判定前端 traceId 非法会生成新 UUID 并写在响应头，
+ *      前端下一次请求就用新值，保证前后端始终一致。
+ * 4) 对应后端：middleware/traceId.ts（校验≤64字符、只允许 A-Za-z0-9._-，否则 randomUUID）
+ *    + app.ts CORS exposedHeaders 必须暴露 X-Trace-Id，否则浏览器 JS 读不到该响应头。
+ * 5) 埋点：utils/track.ts 调 getTraceId() 把同一个 traceId 放进埋点请求头，
+ *    因此“业务请求 → 埋点/报错 → 日志表”可用同一个 traceId 串起来；
+ *    管理员在 LogCenter 的全链路追踪按 traceId 查三表时间线。
+ * 6) 对比：common/request.ts 的 axios 封装没有注入 X-Trace-Id（后端会自动生成），
+ *    答辩时区分 apiFetch 路径和 axios 路径。
  */
 import { API_BASE_URL, INTERACTION_API_PREFIX } from '../constants/apiConstants';
 

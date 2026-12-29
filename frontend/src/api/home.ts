@@ -1,6 +1,28 @@
 /**
  * @file 首页聚合接口 + 商品相关（成员D）
  * @date 2026-11-25（扩展：商品列表 / 详情 / 点赞 / 收藏，走 /api/v1/home/products MySQL 版）
+ *
+ * ============================== 答辩速记（调用链） ==============================
+ * 基础封装：apiFetch（common/apiClient.ts）
+ *   - 自动注入 Authorization: Bearer（有 token）+ X-Trace-Id（getTraceId()）
+ *   - 响应头 X-Trace-Id 回写 localStorage；code===0 解包 data，非 0 抛错；401 清 token 跳登录
+ *   - 所有函数都传 apiPrefix:''：因为 apiFetch 默认前缀是语音模块 /api/v1/asr-tts，
+ *     不覆盖会拼成 /api/v1/asr-tts/api/v1/home 导致 404（文件内 L66-L71 有说明）。
+ * 接口对应：
+ *   fetchHome()            → GET /api/v1/home            → 后端 routes/home.ts 首页聚合
+ *   fetchHomeProducts()    → GET /api/v1/home/products   → 商品列表（商城/首页共用 MySQL product）
+ *   fetchHomeProductDetail() → GET /api/v1/home/products/:id（含 liked/favorited/seckill）
+ *   toggleProductLike()    → POST /api/v1/home/products/:id/like
+ *   toggleProductFavorite()→ POST /api/v1/home/products/:id/favorite
+ *   fetchFavoriteProducts()→ GET /api/v1/home/products/favorites
+ * 预取优化（bootstrap.ts 调用 prefetchHomeData）：
+ *   应用启动时并行预发 /home 与 /home/products，结果缓存在 homePrefetch/homeProductsPrefetch；
+ *   HomePage.vue 挂载时 takePrefetchedHome()/takePrefetchedHomeProducts() 消费后清空缓存，
+ *   失败时 catch 清空缓存供下次重试，并消化 rejection 避免 unhandledrejection。
+ * 【易错点】
+ *   - 首页数据来源：home.ts 聚合了 pois/routes/product/interaction_log/sentiment_data，
+ *     商品是成员C 的 product 表、秒杀与画像偏好来自成员A；D 负责聚合、降级 safeRead 与前端展示。
+ *   - 点赞/收藏后端用 reactionIdentity 取登录 uid 或 X-Client-Id，不信任请求体 userId。
  */
 import { apiFetch } from '../common/apiClient';
 

@@ -11,6 +11,33 @@
  *   PUT    /api/v1/routes/:id/steps    整体替换途经 POI 链（全量覆盖 route_poi）
  *
  *   鉴权：读接口公开；写接口（新增/修改/删除/替换步骤）仅管理员可调用。
+ *
+ * ============================== 答辩速记（调用链） ==============================
+ * 1) 用户端路线列表：GuideList.vue load() → api/guide.ts fetchRoutes()
+ *      → apiFetch('/api/v1/routes',{apiPrefix:''}) → 本文件 GET '/'
+ *      → executeRead（从库）：route LEFT JOIN route_poi + COUNT(rp.id) AS poi_count
+ *        + GROUP BY r.id → 返回 RouteSummary[] → 卡片展示景点数/时长。
+ * 2) 用户端路线详情：GuideDetail.vue load() → fetchRouteDetail(id)
+ *      → GET /api/v1/routes/:id → 本文件 GET '/:id'
+ *      → 第一条 SQL：路线信息 + poi_count（不存在返回 404）
+ *      → 第二条 SQL：route_poi JOIN poi，按 seq ASC 返回 steps（站序/停留分钟/景点字段）
+ *      → 返回 { ...route, steps }；前端点步骤或“开始整条路线导航”跳 /navigate 交成员B。
+ * 3) 后台管理：ContentAdmin.vue Tab2 → api/routeAdmin.ts
+ *      fetchRoutesAdmin(true) / createRoute / updateRoute / deleteRoute / replaceRouteSteps
+ *      → 写接口 requireAuth + requireRole('admin')（成员C）→ executeWrite（主库）。
+ *
+ * ============================== 数据与边界 ====================================
+ * - 涉及表：route（路线）、route_poi（路线-景点的多对多中间表，带 seq 站序和 stay_minutes）。
+ *   route_poi 唯一键：(route_id, seq) 保证站序唯一；(route_id, poi_id) 防止同路线重复景点。
+ * - 删除是软删除：UPDATE route SET status = 0；用户端默认只查 r.status = 1。
+ * - theme 白名单 VALID_THEMES = history/nature/family/food/general，非法回退 general。
+ *
+ * ============================== 答辩易错点 ====================================
+ * - PUT /:id/steps 是“先 DELETE 再按数组循环 INSERT”，当前没有事务包裹；
+ *   中途失败可能只写了一半（可答改进方向：用 MySQL 事务保证原子性）。
+ * - PUT /:id/steps 返回的 count 是入参 steps.length，不是实际插入条数（非法 poi_id 会被 continue 跳过）。
+ * - GET '/?all=1'、GET '/:id' 当前没有额外管理员校验；GET /:id 的 step JOIN 未过滤 p.status=1。
+ * - route_poi 外键在 11_drop_physical_fk.sql 后已移除，删除路线只改 route.status。
  */
 
 import { Router, type Request, type Response } from 'express';
@@ -245,6 +272,9 @@ router.put('/:id/steps', requireAuth, requireRole('admin'), async (req: Request,
       return;
     }
 
+    // 整体覆盖第一步：删掉这条路线原有的全部步骤。
+    // 注意：这里没有开启事务，DELETE 和下面循环 INSERT 是多次独立 executeWrite 调用；
+    // 若中途失败可能出现“旧步骤已删、新步骤只写了一半”。答辩可主动提改进：用事务包起来。
     await executeWrite(`DELETE FROM route_poi WHERE route_id = ?`, [id]);
 
     // 逐条插入（route_poi 的 uk_route_poi_route_poi 保证同一条路线不重复 POI）

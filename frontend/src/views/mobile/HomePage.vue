@@ -3,6 +3,27 @@
  * @file 移动端首页（成员D · 扩展：Banner 有图用图 + 商品接 MySQL + 快捷入口导航/商品）
  * @author 第八组（成员D）
  * @date 2026-11-25（2026-12-01 双端视觉改版）
+ *
+ * ============================== 答辩速记（调用链） ==============================
+ * 1) 应用启动：main.ts 第一行 import './bootstrap' → bootstrap.ts 调 prefetchHomeData()
+ *    提前并行发出 GET /api/v1/home 和 GET /api/v1/home/products（api/home.ts）。
+ * 2) 进入首页：onMounted → loadHome()（本文件）
+ *    → Promise.allSettled 并行消费：
+ *        takePrefetchedHome()：复用预取结果（没有则发请求）
+ *          → banners / quickEntries / hotPois / recommendedRoutes / stats / seckills
+ *        takePrefetchedHomeProducts()：复用商品预取，取前 4 个显示
+ *        listPublishedContent('announcement')（成员C 的 content 接口，公告失败不影响其他区块）
+ *    → 各 ref 赋值 → 模板渲染轮播、快捷入口、热门景点、攻略、商品、秒杀倒计时。
+ * 3) 后端对应：routes/home.ts GET '/' 聚合查询 digital_human_config / poi / route / product /
+ *    interaction_log / sentiment_data，并调用成员A 的 listActiveSeckills（秒杀置顶）、
+ *    getUserTopCategory（画像偏好排序），单模块 safeRead 降级不影响整页。
+ * 4) 跳转：quickEntries 通过 go(path) 只允许白名单内已注册路由，避免跳到不存在页面。
+ * 5) 点快捷入口/卡片 → /pois、/routes、/lost-found、/products 等；
+ *    点商品 → 商品详情页（成员C 页面）→ 调用 D 的 api/home.ts 点赞收藏和 api/order.ts 下单。
+ * 【易错点】
+ *   - 秒杀倒计时来自成员A 的 composables/useSeckillCountdown，秒杀数据也在 home 响应的 seckills。
+ *   - 首页「热门景点」数据来自 poi 表（D 之前定义的 POI CRUD 表），但景点列表页走成员B。
+ *   - 预取失败不会触发 unhandledrejection，因为 prefetch 里 catch 清缓存并在页面加载时重试。
  */
 import { ref, computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';

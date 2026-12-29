@@ -3,6 +3,35 @@
  * @author 第八组（成员D）
  * @date 2026-10-27
  * @description 列表（多条件筛选）、详情、创建、更新、改状态、删除
+ *
+ * ============================== 答辩速记（调用链） ==============================
+ * 1) 列表：LostFoundList.vue loadList() → api/index.ts getLostFoundList()
+ *          → axios(request.ts) → GET /api/v1/lost-found
+ *          → 全局中间件 traceId(D) → authMiddleware(C，可选解析 req.user)
+ *          → operationLog(B，响应结束后异步记日志) → 本文件 router.get('/')
+ *          → 动态 WHERE + 参数绑定 → executeSql(=从库 executeRead)
+ *          → COUNT(*) 取 total + SELECT ... ORDER BY created_at DESC LIMIT ? OFFSET ?
+ *          → { code:0, data:{ list, pagination } } → 前端列表渲染 / 上拉加载
+ * 2) 发布：LostFoundPublish.vue onSubmit() → api/index.ts createLostFound()
+ *          → POST /api/v1/lost-found → 本文件 router.post('/')
+ *          → INSERT（主库 executeWrite）→ 按 insertId 回读 → 返回新记录
+ * 3) 详情：LostFoundDetail.vue loadDetail() → getLostFoundById(id) → GET /:id → 从库查询
+ * 4) 改状态：LostFoundList.vue markResolved() → updateLostFoundStatus()
+ *          → PATCH /:id/status → requireAuth(强制登录) → assertOwnerOrAdmin → UPDATE 主库
+ * 5) 删除：LostFoundList.vue doDelete() → deleteLostFound()
+ *          → DELETE /:id → requireAuth → assertOwnerOrAdmin → DELETE 主库（物理删除）
+ *
+ * ============================== 权限与边界 ====================================
+ * - 读/发布接口公开；修改/改状态/删除必须登录，且只允许发布者本人或 admin。
+ * - 归属校验在 assertOwnerOrAdmin()；前端 LostFoundList.canManage() 用同一口径控制按钮显隐。
+ * - 发布人 user_id 只从 req.user.uid 取，绝不采信请求体传入的 user_id。
+ * - 涉及表：lost_found（见 lostFound/db.ts 的 initTables，含 BEFORE UPDATE 触发器）。
+ *
+ * ============================== 答辩易错点 ====================================
+ * - DELETE 是物理删除，不是软删除（景点/路线才是 status=0 软删除）。
+ * - POST '/' 后端没有挂 requireAuth（允许游客发布、user_id 置空）；移动端发布页会先引导登录。
+ * - POST 成功后的回读用的是 executeSql（从库）；只有 PUT 用了 executeReadAfterWrite（强制主库）。
+ * - mine=1 时未登录直接返回 401，而不是空列表，方便前端清登录态并提示重新登录。
  */
 
 import { Router, type Request, type Response } from 'express';
@@ -86,11 +115,15 @@ router.post('/', async (req: Request, res: Response) => {
       ]
     );
 
+    // 按自增主键把刚插入的记录读回来返回给前端。
+    // 注意：executeSql 在 lostFound/db.ts 里是 executeRead 的别名 → 走从库；
+    // 若本地配了真实主从且存在复制延迟，这里理论上可能读到旧数据（PUT 才强制读主库）。
     const rows = await executeSql<mysql.RowDataPacket[]>(
       'SELECT * FROM lost_found WHERE id = ?',
       [result.insertId]
     );
 
+    // 统一响应 envelope：code=0 表示成功，axios 响应拦截器会把 data 解包后返回给页面
     res.json({
       code: 0,
       message: 'ok',

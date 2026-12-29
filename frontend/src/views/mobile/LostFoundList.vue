@@ -5,6 +5,35 @@
  *              数据来源：后端 /api/v1/lost-found（已完成 CRUD）
  * @author 第八组（成员D）
  * @date 2026-10-27（2026-12-01 双端视觉改版）
+ *
+ * ============================== 答辩速记（调用链） ==============================
+ * 【普通列表】
+ *   onMounted() → loadList(true)
+ *     → queryParams 计算当前 page/size/type/category/status/keyword/mine
+ *     → getLostFoundList()（api/index.ts L67）→ httpGet() → axios（common/request.ts）
+ *     → GET /api/v1/lost-found?... → 后端 routes/lostFound.ts 的 router.get('/')
+ *     → 返回 { list, pagination:{page,size,total,totalPages} }
+ *     → list.value 赋值 / push，total 用于判断 finished（上拉加载结束）
+ * 【我的发布】
+ *   /lost-found?mine=1 → mineMode=true → queryParams 带 mine='1'
+ *     → 后端按 req.user.uid 过滤；未登录前端先拦截提示，后端返回 401 也会让用户重新登录
+ * 【搜索态】
+ *   watch(searchKeyword) 防抖 200ms → suggestApi(q, 8, 'lost') 取联想词（成员C 的 ES 接口）
+ *   提交搜索 → doSearch()：Promise.all 同时请求
+ *      ① searchApi({ q, kind:'lost', size:50 })（ES 命中顺序 + 高亮）
+ *      ② getLostFoundList({ page:1, size:50 })（MySQL 基础卡片字段）
+ *   显示时 displayRows 按 ES 的 hits 顺序从 searchBase 里取记录再本地过滤类型/状态。
+ * 【标记解决 / 删除】
+ *   markResolved(item) → updateLostFoundStatus(id,'resolved') → PATCH /:id/status
+ *   doDelete(item) → deleteLostFound(id) → DELETE /:id
+ *   两者后端都要求：requireAuth + assertOwnerOrAdmin（本人或 admin）
+ *   成功后 syncLocalItem() 同时改 list 和 searchBase，搜索态也即时刷新。
+ *
+ * ============================== 答辩易错点 ====================================
+ * - canManage() 只是前端按钮显隐，不是安全边界；真正的权限校验在后端 assertOwnerOrAdmin。
+ * - 搜索态不是重新走 MySQL 分页，而是 ES 返回顺序 + 本地叠加筛选；所以搜索态不需要翻页。
+ * - 发布页要求先登录；列表浏览本身公开（后端 GET '/' 不挂 requireAuth）。
+ * - 操作成功后非搜索态还会 loadList(true) 重新拉第一页，保证分页数据与后端一致。
  */
 import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';

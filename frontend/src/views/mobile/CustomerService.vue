@@ -4,6 +4,20 @@
  * @author 第八组
  * @date 2026-11-17
  * @description 移动端客服聊天窗口，自动匿名连接，Socket.IO namespace /cs。
+ *
+ * ============================== 答辩速记（调用链） ==============================
+ * 路由 /cs（移动端底部/入口进入）
+ * 进入页面 onMounted → autoJoin() → useCsSocket().connect('user', { userId, nickname, token })
+ *   → socket.io-client 连接 namespace /cs（backend/src/ws/index.ts initCsSocket 挂载）
+ *   → 发送 ClientEvents.REGISTER → handleRegister 登记在线用户（ws/store.ts）
+ *   → 游客可匿名连接（userId 客户端生成）；已登录则带 userStore 的 id/token。
+ * 发送消息 → socket.emit(USER_SEND, { content })
+ *   → 后端 handleUserSend：校验长度≤1000、1 秒≤5 条频率限制
+ *   → 内存 ws/store.addMessage（会话历史）+ 推送给在线客服 + ws/db.saveCsMessage 落 cs_message 表（MySQL）
+ *   → 自己收到回显消息 → 页面 byMessages 渲染。
+ * 接收客服消息：监听服务端事件（ServerEvents）追加 messages。
+ * 离开页面 onBeforeUnmount → disconnect 断开连接，后端 handleDisconnect 清理在线状态。
+ * 【注意】本页面是实时通道，不走 REST 接口；REST /api/v1/cs/*（routes/cs.ts）仅管理员工作台用。
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';

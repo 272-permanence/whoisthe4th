@@ -9,6 +9,24 @@
  *              2. 日志先投递到 Redis Stream（见 services/logQueue.ts），由独立消费者
  *                 批量落 MySQL 主库；Redis 不可用时自动降级为直写主库。
  *              3. 建表脚本见 backend/sql/03_log_schema.sql，启动时 initTables() 兜底。
+ *
+ * ============================== 答辩速记（调用链） ==============================
+ * 调用方（谁在调我）：
+ *  - B 的 middleware/operationLog.ts → saveOperationLog（每个 /api/v1/* 响应结束后异步调用）
+ *  - B 的 services/errorLogger.ts   → saveErrorLog（app.ts 统一错误中间件调用）
+ *  - C 的 routes/auth.ts、unifiedAuth.ts → saveLoginLog（登录成功/失败时调用）
+ *  - D 的 routes/logs.ts            → saveOperationLog / saveErrorLog（前端埋点上报接口）
+ *
+ * 内部流程（saveXxxLog → dispatch）：
+ *   dispatch(type, entry)
+ *     ├─ 先 await enqueueLog(type, entry) 投递 Redis Stream
+ *     │    成功 → return（业务侧立即返回；消费者异步 persistLog 写 MySQL 主库）
+ *     └─ enqueueLog 返回 false（Redis 未启用/连接失败/异常）
+ *          → await persistLog(type, entry) 当场直写 MySQL 主库（降级，不丢日志）
+ *   dispatch 整体 try/catch 并只打日志，绝不向调用方抛错：日志失败不能拖垮主业务。
+ *
+ * 为什么调用方不要 await：日志是旁路能力，等待写库会拉长接口响应。
+ * 表结构：error_log / operation_log / login_log（三张表都带 trace_id 索引，见 initTables）。
  */
 
 import { executeWrite } from '../analytics/db.js';

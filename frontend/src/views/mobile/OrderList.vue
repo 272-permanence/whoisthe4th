@@ -4,6 +4,18 @@
  * @author 第八组（成员D）
  * @date 2026-12-01
  * @description 展示当前用户/游客的订单，待支付订单可直接进入收银台。
+ *
+ * ============================== 答辩速记（调用链） ==============================
+ * 路由 /orders（「我的」页面入口 ProfilePage → /orders）
+ * onMounted → fetchMyOrders()（api/order.ts）→ GET /api/v1/orders
+ *   请求头带 Authorization（有登录态）+ X-Client-Id（localStorage 的 pay_client_id 游客标识）
+ *   → 后端 routes/order.ts GET '/' → mustGetOwnerKeys/accessibleOwnerKeys 组装归属：
+ *       登录用户用 uid；同时兼容同浏览器登录前用 c:<clientId> 下的游客单
+ *   → orderStore.listOrdersByOwner(keys) → executeReadMaster（主库）查最近 50 条
+ *   → 返回 Order[] → 页面按状态（pending/paid/closed）展示订单卡片。
+ * 待支付订单 → 点“去支付”进入 /pay/:orderNo 模拟收银台（MockCashier.vue）。
+ * 【易错点】订单归属不是前端传 userId 决定的，而是服务端从 JWT uid + X-Client-Id 推导；
+ *   随便改请求参数查不到别人的订单（越权返回 403）。
  */
 import { onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';

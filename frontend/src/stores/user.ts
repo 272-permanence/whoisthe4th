@@ -5,6 +5,17 @@
  *                    现在先提供占位的 mockLogin/logout 方便联调
  * @author 第八组（成员D）
  * @date 2026-10-27
+ *
+ * ============================== 答辩速记（全站登录态口径） ==============================
+ * 存储键：TOKEN_KEY='whoisthe4th_token'、USER_KEY='whoisthe4th_user'；
+ *   为兼容成员C 的真实登录接口，同时读写旧键 'token' / 'user'。
+ * 恢复：初始化时从 localStorage 读 token/userInfo；history mock token（mock-token-*）会被过滤掉，
+ *   避免「假登录」导致写接口按匿名落库。
+ * 计算属性：isLoggedIn（有非 mock token）、isAdmin（role 为 admin/operator 都算后台权限）。
+ * 方法：setToken() 同时写两套键；setUserInfo() 写两份用户信息；logout() 清空所有 token/user 存储
+ *   （避免多模块各自维护 key 导致退出后仍被自动重定向回后台）。
+ * 使用方：router 路由守卫、LostFoundList.canManage()、LostFoundPublish 登录检查、
+ *   request.ts 请求拦截器（取 token 加 Authorization）、apiClient.ts getToken()/forceLogout()。
  */
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';

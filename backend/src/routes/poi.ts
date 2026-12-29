@@ -8,6 +8,31 @@
  *   POST   /api/v1/poi              新增
  *   PUT    /api/v1/poi/:id          修改
  *   DELETE /api/v1/poi/:id          软删除（status=0）
+ *
+ * ============================== 答辩速记（调用链） ==============================
+ * 1) 用户端景点列表（成员B 的页面）：PoiList.vue loadPois() → api/poi.ts listPois()
+ *      → GET /api/v1/poi/list → 本文件 GET '/list' → 转调 services/poiService.ts(B)
+ *      → 走 utils/db.ts 的 getDbPool()，只查 status=1，支持 category/keyword/limit。
+ * 2) 用户端景点详情（成员B 的页面）：PoiDetail.vue loadDetail() → getPoiDetail(id)
+ *      → GET /api/v1/poi/:id → 本文件 GET '/:id' → executeRead（从库）查 poi。
+ * 3) 后台内容管理（成员D）：ContentAdmin.vue Tab2 → api/poi.ts
+ *      fetchPois(true) / createPoi / updatePoi / deletePoi
+ *      → GET /api/v1/poi?all=1 / POST / PUT /:id / DELETE /:id
+ *      → 写接口中间件链：requireAuth → requireRole('admin')（成员C 的 middleware/auth.ts）
+ *      → executeWrite（主库）INSERT / 动态 UPDATE / 软删除 UPDATE status=0。
+ *
+ * ============================== 数据与边界 ====================================
+ * - 涉及表：poi（backend/sql/01_schema.sql，字段 name/category/description/location/
+ *   longitude/latitude/status 等）；status=1 启用、status=0 软删除（下架）。
+ * - 读接口公开（不挂 requireAuth）；写接口全部仅管理员。
+ * - 分类白名单 VALID_CATEGORIES = attraction/facility/landmark/food/other，非法值回退默认。
+ *
+ * ============================== 答辩易错点 ====================================
+ * - DELETE 是软删除：UPDATE poi SET status = 0，不是物理删除（保留 row 避免破坏路线关联）。
+ * - GET '/?all=1' 后端只是把 WHERE 改成 1=1（返回含禁用项），当前没有额外管理员校验。
+ * - GET '/list' 是成员B 的 poiService 实现，和本文件 GET '/' 是两套查询；
+ *   前台列表走 /list，后台管理与详情走本文件的 GET '/'、GET '/:id'。
+ * - GET '/:id' 没有过滤 status=1，停用景点按 id 仍能查到。
  */
 
 import { Router, type Request, type Response } from 'express';
@@ -37,6 +62,8 @@ interface PoiInput {
 
 router.get('/', async (req: Request, res: Response) => {
   try {
+    // showAll=true（?all=1）时后台可同时看到 status=0 的停用项；默认只返回启用的 status=1。
+    // 注意：当前后端对 all=1 没有额外管理员校验，只是在 SQL 里把条件换成 1=1。
     const showAll = req.query.all === '1';
     const category = (req.query.category as string)?.trim();
 
@@ -179,6 +206,9 @@ router.delete('/:id', requireAuth, requireRole('admin'), async (req: Request, re
       res.status(400).json({ code: 40001, message: 'POI ID 无效' });
       return;
     }
+    // 软删除（下架）：只把 status 置 0，不物理删行。
+    // 原因：该景点可能被 route_poi 引用，保留数据可不破坏路线步骤并支持恢复；
+    // 用户端列表只查 status=1，所以自动看不到；后台 ?all=1 仍能看到。
     await executeWrite(`UPDATE poi SET status = 0 WHERE id = ?`, [id]);
     res.json({ code: 0, message: 'ok' });
   } catch (error) {

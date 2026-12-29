@@ -4,6 +4,18 @@
  * @description 路线卡片列表，按 theme 筛选，点击进详情
  * @author 第八组（成员D）
  * @date 2026-11-03（2026-12-01 双端视觉改版）
+ *
+ * ============================== 答辩速记（调用链） ==============================
+ * onMounted() → load()：fetchRoutes()（api/guide.ts L19）
+ *   → apiFetch('/api/v1/routes', { apiPrefix: '' })（common/apiClient.ts，
+ *     注意 apiPrefix 必须传空字符串覆盖默认的语音前缀）
+ *   → GET /api/v1/routes → 后端 routes/guide.ts GET '/'
+ *   → executeRead（从库）：route LEFT JOIN route_poi → COUNT(rp.id) AS poi_count
+ *     GROUP BY r.id，默认只查 status=1，按 status/created_at 倒序
+ *   → routes.value 复制 → 模板 v-for 渲染卡片（主题/预计时长/景点数）。
+ * 点卡片 goDetail(id) → router.push('/routes/:id') 进入攻略详情页。
+ * trackAutoBind()：绑定 document 点击事件委托，自动上报带 data-track 属性的点击埋点。
+ * 考察点：为什么用 LEFT JOIN COUNT 一次查出景点数（避免 N+1 查询）。
  */
 import { ref, onMounted } from 'vue';
 import { useRouter } from 'vue-router';

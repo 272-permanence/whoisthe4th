@@ -11,6 +11,29 @@
  *   GET /api/v1/logs/error        分页查错误日志
  *   GET /api/v1/logs/login        分页查登录日志
  *   GET /api/v1/logs/trace/:traceId  按 traceId 查全链路（串联三类日志）
+ *
+ * ============================== 答辩速记（调用链） ==============================
+ * 【写入链路（三类日志最终都进同一队列）】
+ *  - 全局操作日志：任意 /api/v1/* 请求结束 → operationLogMiddleware(B) 的 res.on('finish')
+ *      → logService.saveOperationLog(D) → dispatch → logQueue.enqueueLog → Redis Stream
+ *  - 前端行为埋点：track.ts(trackClick等) → 裸 fetch POST /api/v1/logs/operation（本文件）
+ *      → 限流(30次/分) + clip 参数校验 → saveOperationLog → 队列 → operation_log
+ *  - 前端错误上报：main.ts 全局捕获/Vue errorHandler → trackError
+ *      → POST /api/v1/logs/error（本文件）→ 限流 → saveErrorLog → 队列 → error_log
+ *  - 后端未捕获异常：app.ts 错误中间件 → errorLogger(B) → saveErrorLog(D) → 队列 → error_log
+ *  - 登录日志：routes/auth.ts(C) 调 saveLoginLog(D) → 队列 → login_log
+ * 【查询链路】
+ *  - LogCenter.vue → apiFetch('/operation?...',{apiPrefix:'/api/v1/logs'})
+ *      → 本文件（L131 requireAuth + requireRole('admin') 守卫之后的所有 GET）
+ *      → executeRead(从库)：COUNT(*) + SELECT ... ORDER BY created_at DESC LIMIT ? OFFSET ?
+ *      → { list, total, page, pageSize } → 页面表格渲染
+ *  - 全链路：GET /logs/trace/:traceId → Promise.all 并行查三张表 → 合并按 created_at 排序
+ *
+ * ============================== 答辩易错点 ====================================
+ * - 两个 POST 必须注册在 router.use(requireAuth, requireRole('admin')) 之前，否则匿名埋点会被 401。
+ * - operationLogMiddleware(B) 会跳过 /api/v1/logs 前缀，避免日志接口自己记自己造成递归。
+ * - /logs/queue 接口存在，但当前 LogCenter.vue 没有调用它（可用于 curl 观察队列积压）。
+ * - 查询走从库，刚写入的日志可能因主从延迟短暂查不到；写入全部走主库。
  */
 
 import { Router, type Request, type Response } from 'express';

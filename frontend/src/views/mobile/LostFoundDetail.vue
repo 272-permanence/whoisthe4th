@@ -5,6 +5,16 @@
  *              数据来源：后端 GET /api/v1/lost-found/:id
  * @author 第八组（成员D）
  * @date 2026-12-11
+ *
+ * ============================== 答辩速记（调用链） ==============================
+ * 路由 /lost-found/:id → onMounted(loadDetail)
+ *   → 取 route.params.id 并校验正整数
+ *   → getLostFoundById(id)（api/index.ts L72）→ axios httpGet
+ *   → GET /api/v1/lost-found/:id → 后端 routes/lostFound.ts 的 router.get('/:id')
+ *   → 后端校验 id，executeSql（从库）查询，不存在 404；成功返回 { code:0, data:row }
+ *   → 页面 item.value = 返回对象 → 模板按 loading / !item / item 三态渲染。
+ * copyContact()：调用浏览器 navigator.clipboard.writeText(item.contact) 复制联系方式。
+ * 说明：详情页只读，不涉及修改/删除（修改/删除在列表页由 canManage 控制显示）。
  */
 import { ref, onMounted, computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';

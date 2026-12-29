@@ -2,6 +2,26 @@
  * @file POI 查询 / 后台管理 / 导航接口封装
  * @author 第八组（成员B 查询与导航 + 成员D 后台 CRUD）
  * @date 2026-11-17
+ *
+ * ============================== 答辩速记（模块边界） ==============================
+ * 本文件是 B 和 D 的合写文件，答辩时区分清楚：
+ * 【成员B 负责】（用户端查询、导航）
+ *   listPois() / PoiList.vue / PoiDetail.vue
+ *     → GET /api/v1/poi/list → 后端 routes/poi.ts 转调 services/poiService.ts(B)
+ *       （用 utils/db.ts 自己的连接池，只查 status=1）
+ *   planNavigation() / planFullRoute() / requestNavigation()
+ *     → Get /api/v1/navigation/route or /full（裸 fetch，显式带 X-Trace-Id）
+ *     → 后端 routes/navigation.ts(B) 代理高德路径规划，和 D 的路线表只通过 routeId 关联。
+ * 【成员D 负责】（景点详情 + 后台 CRUD）
+ *   getPoiDetail(id)   → GET /api/v1/poi/:id （前端 PoiDetail.vue(B) 调用）
+ *   fetchPois(all)     → GET /api/v1/poi[?all=1] （后台列表，all=1 含停用项）
+ *   createPoi()        → POST /api/v1/poi
+ *   updatePoi(id,data) → PUT /api/v1/poi/:id
+ *   deletePoi(id)      → DELETE /api/v1/poi/:id（后端软删除 UPDATE status=0）
+ *   → 后端 routes/poi.ts：写接口 requireAuth + requireRole('admin')（成员C 中间件）
+ *     通过后 executeWrite 写 MySQL 主库；读接口公开。
+ * 【线缆细节】apiFetch 自动走 apiClient：带 token、X-Trace-Id、解包 envelope；
+ *   PREFIX='' 覆盖默认语音前缀，避免拼出 /api/v1/asr-tts/api/v1/poi。
  */
 import { apiFetch, getTraceId } from '../common/apiClient';
 import { API_BASE_URL } from '../constants/apiConstants';

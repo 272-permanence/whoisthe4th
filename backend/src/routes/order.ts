@@ -6,6 +6,27 @@
  *              - 金额一律服务端按商品现价重算，前端只传 productId + quantity
  *              - 订单归属：登录用户按 uid，游客按 X-Client-Id（前端 localStorage 生成）
  *              - 支付成功只认「回调」（/api/v1/payments/...），前端永远改不了支付状态
+ *
+ * ============================== 答辩速记（调用链） ==============================
+ * 前端 api/order.ts（apiClient → 带 token / X-Client-Id / X-Trace-Id）：
+ * 1) POST /api/v1/orders 下单（CheckoutPage.vue onSubmit → createOrder）
+ *      → 本文件 router.post('/') → orderStore.createOrder()
+ *      → 调成员C authDb.findProductById 校验商品/库存/现价，调成员A seckillStore
+ *        判断是否秒杀价/限购/名额 → 服务端重算 amount → 主库 INSERT orders → 返回 Order。
+ *      前端只传 { productId, quantity }，绝不传金额。
+ * 2) GET /api/v1/orders 我的订单（OrderList.vue）
+ *      → 本文件 → orderStore.listOrdersByOwner(accessibleOwnerKeys)：登录 uid + 同浏览器游客 c:<clientId>
+ * 3) GET /api/v1/orders/:orderNo 详情（PayResult.vue 轮询 / MockCashier 查单）
+ *      → mustGetOwnOrder 校验订单归属（本人或 admin）→ orderStore.findOrderByNo
+ * 4) POST /api/v1/orders/:orderNo/pay 发起支付（CheckoutPage → startPayment）
+ *      → mustGetOwnOrder → 订单必须 pending → getPaymentProvider().createPayment 生成 payUrl
+ *      → attachProviderOrderId 记录渠道单号 → 返回 { payUrl, provider, order }。
+ * 5) POST /api/v1/orders/:orderNo/close 取消订单（MockCashier 取消 / 订单列表）
+ *      → mustGetOwnOrder → orderStore.closeOrder 条件 UPDATE（仅 pending 可关闭）。
+ * 【权限/归属】登录按 JWT uid；游客按请求头 X-Client-Id（前端 localStorage 的 pay_client_id 生成）。
+ *   未登录且无 X-Client-Id、或不属于当前身份 → 403（管理员例外）。
+ * 【易错点】订单状态修改只通过 orderStore 条件 UPDATE（WHERE status='pending'）保证幂等；
+ *   支付成功只能由 payment.ts 的 mock 回调触发 markOrderPaid，orders 路由没有任何“直接改 paid”的接口。
  */
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { HttpError } from '../utils/httpError.js';

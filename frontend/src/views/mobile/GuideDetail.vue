@@ -4,6 +4,22 @@
  * @description 路线信息 + 途经 POI 步骤链 + 每个 POI 的停留时长与简介 + 导航按钮
  * @author 第八组（成员D）
  * @date 2026-11-25（2026-12-01 双端视觉改版）
+ *
+ * ============================== 答辩速记（调用链） ==============================
+ * onMounted() → load()：取 route.params.id → fetchRouteDetail(id)（api/guide.ts L23）
+ *   → GET /api/v1/routes/:id → 后端 routes/guide.ts GET '/:id'
+ *   → 后端第一次 executeRead 查路线信息 + poi_count；第二次查 route_poi JOIN poi
+ *     并按 rp.seq ASC 返回 steps（景点名/分类/位置/停留分钟）
+ *   → 返回 { ...路线字段, steps } → detail.value 赋值 → 模板渲染步骤链。
+ * totalTime 计算属性：steps.reduce 累加 stay_minutes，展示“实际停留 X 分钟”。
+ * 导航联动（成员B 的 Navigate.vue 消费参数）：
+ *   goNavigateToPoi(step) → router.push('/navigate?dest=<poi_id>')
+ *   startFullNavigation() → 取 steps 最后一个景点作为 dest，并带 routeId
+ *     → router.push('/navigate?dest=<last.poi_id>&routeId=<路线id>')
+ *   导航接口 /api/v1/navigation/* 属于成员B，本页面只负责传参跳转。
+ * 答辩易错点：
+ * - 步骤链来自 route_poi 中间表，不是 route 表里存的数组。
+ * - 若 steps 为空，“开始整条路线导航”按钮直接 return，不跳转。
  */
 import { ref, onMounted, computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';

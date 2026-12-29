@@ -14,6 +14,27 @@
  *     - stats                ：聚合 interaction_log + sentiment_data + product
  *     - hotProducts          ：MySQL product 表（成员C商品域，全站唯一商品数据源）
  *     - like/favorite        ：MySQL product_like 表（唯一键去重 + product 计数同步）
+ *
+ * ============================== 答辩速记（调用链 + 模块联动） ==============================
+ * 【首页进入】main.ts 首个 import bootstrap.ts → prefetchHomeData() 预发 GET /home 与 /home/products
+ *   → HomePage.vue onMounted 通过 takePrefetchedHome()/takePrefetchedHomeProducts() 直接消费
+ *   （若预取失败/过期再正常调 GET /api/v1/home、/api/v1/home/products）。
+ * 【GET /api/v1/home】本文件 router.get('/')
+ *   → 并行/分块查询：digital_human_config（banner/快捷入口）、poi（hotPois）、route（recommendedRoutes）、
+ *     interaction_log + sentiment_data + product（stats）、product（hotProducts）、
+ *     listActiveSeckills（成员A 秒杀，置顶秒杀商品）、getUserTopCategory（成员A 画像，按偏好重排商品）。
+ *   → 每个模块用 safeRead 单独捕获降级：单个数据源异常不影响整个首页返回。
+ * 【商品详情/互动】HomePage/ProductDetail → fetchHomeProductDetail(id)
+ *   → GET /home/products/:id → 本文件查询 product（+ 秒杀信息来自成员A）。
+ *   点赞 POST /home/products/:id/like、收藏 POST /home/products/:id/favorite
+ *   → 本文件：身份 reactionIdentity(req) = 登录 uid 或游客 X-Client-Id
+ *   → 调成员C 的 authDb.toggleProductReaction（product_like 唯一键去重 + product 计数同步，主库写）。
+ *   我的收藏 GET /home/products/favorites → 按登录 uid 或 X-Client-Id 查收藏列表。
+ * 【易错点】
+ *   - 首页商品数据源是成员C 的 product 表（authDb.listHotProducts/countProducts），
+ *     秒杀数据是成员A 的 seckillStore，画像品类偏好是成员A 的 profileService。
+ *   - 点赞/收藏绝不信任请求体里的 userId，只认登录态 uid 或稳定的 X-Client-Id。
+ *   - 首页聚合接口公开，读取走 analytics/db.ts 的 executeRead（从库）/ executeReadMaster 视查询而定。
  */
 
 import { Router, type Request, type Response } from 'express';

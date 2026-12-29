@@ -7,6 +7,37 @@
  *              在同一 MySQL 事务里完成。状态机：pending → paid | closed，
  *              所有状态迁移都用条件 UPDATE（WHERE status='pending'），重复回调/并发天然幂等。
  *              金额一律由服务端按商品现价重算，不接受前端传入金额。
+ *
+ * ============================== 答辩速记（关键函数分工） ==============================
+ * ensureOrderTable()：惰性 CREATE TABLE IF NOT EXISTS orders（与 product 同库，主库执行）。
+ * createOrder(input: CreateOrderInput)（入参 ownerKey/productId/quantity/provider）：
+ *   - ownerKey 来自 routes/order.ts 的归属解析（登录 uid / 游客 c:<clientId>）
+ *   - 调成员C findProductById 查商品（不存在/下架/库存不足直接抛 OrderError；此时不扣库存）
+ *   - 调成员A getSeckillForProduct：活动进行中改用秒杀价，并查本活动累计销量校验名额、
+ *     查当前 ownerKey 在该活动的已购数量校验每人限购
+ *   - 服务端计算 unitPrice、amount（Math.round(unitPrice*qty*100)/100），
+ *     genOrderNo() 生成 WS+时间+6位随机 → executeWrite INSERT orders（主库）→ findOrderById 回读。
+ * findOrderByNo / findOrderById / listOrdersByOwner：都走 executeReadMaster（强制主库），
+ *   保证刚下单/刚回调入账后立刻能读到最新状态；listOrdersByOwner 支持 uid 与游客 key 数组，
+ *   按 id DESC 取最近 50 条。
+ * attachProviderOrderId：UPDATE orders SET provider_order_id=? WHERE order_no=? AND status='pending'
+ *   （发起支付后记录渠道单号）。
+ * markOrderPaid(orderNo, providerOrderId)（幂等，整段一个事务）：
+ *   - getMasterPool().getConnection() → beginTransaction()
+ *   - queryOrder(orderNo, conn) 查单：不存在回滚返回 NOT_FOUND；已 paid 直接 commit 返回 changed:false；
+ *     已 closed 返回 CLOSED
+ *   - UPDATE product SET stock=stock-?, sales=sales+? WHERE id=? AND status=1 AND stock>=?
+ *     受影响行数 0（库存不足）→ 把订单改成 closed 并 commit，返回 OUT_OF_STOCK
+ *   - UPDATE orders SET status='paid', paid_at=CURRENT_TIMESTAMP, provider_order_id=COALESCE(...)
+ *     WHERE order_no=? AND status='pending' → 回读 paid → commit
+ *   - 提交后才 void addSeckillSold(产品,数量) 回写秒杀销量（失败不影响入账，只吞掉）
+ *   - catch 里 rollback 并重新抛错；finally release 连接。
+ * closeOrder：先查单确认 status==='pending'，再条件 UPDATE status='closed'（仅 pending 可关）；
+ *   非 pending 抛 STATUS_CONFLICT，保证状态机 pending → paid | closed 不可逆。
+ * 【易错点】
+ *   - 下单只创建 pending 订单、不扣库存；库存与销量在 markOrderPaid 事务内才扣减。
+ *   - 事务只包住 markOrderPaid 内的“查单+扣库存+改订单”；addSeckillSold 在事务提交后异步执行。
+ *   - 金额、状态全部在服务端计算/修改，前端请求体里没有金额和状态字段。
  */
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { executeReadMaster, executeWrite, getMasterPool } from '../analytics/db.js';

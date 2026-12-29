@@ -4,6 +4,30 @@
  * @date 2026-11-17
  * @description 挂载到现有 Express HTTP server，处理用户注册/消息收发/客服上线等事件。
  *              客户端连接 namespace: /cs
+ *
+ * ============================== 答辩速记（实时消息调用链） ==============================
+ * 1) 初始化：app.ts 启动后调用 initCsSocket(httpServer)（与 Express 共用同一个 HTTP server，
+ *    Socket.IO 协议先握手再升级 WebSocket）；只监听 namespace /cs。
+ * 2) 客户端连接：frontend composables/useCsSocket.ts（socket.io-client）
+ *    - 用户端 CustomerService.vue：emit cs:register { role:'user', userId?, nickname?, token? }
+ *      游客也可连接（匿名 userId 由客户端生成）；登录用户带 userId/token。
+ *    - 管理员端 CsWorkbench.vue：emit cs:register { role:'agent', nickname, token }
+ *      服务端校验 JWT（verifyToken + getTokenVersion 检查 token 版本），必须 admin。
+ * 3) 事件分发（本文件 L77-L104 注册监听）：
+ *    ClientEvents.REGISTER   → handleRegister() 校验身份、登记到 ws/store 在线表
+ *    ClientEvents.USER_SEND  → handleUserSend() 校验长度(1000)/频率(1秒5条)、
+ *                              存内存 ws/store.addMessage、推给在线客服；
+ *                              同时调用 saveCsMessage() 异步写 cs_message 表（MySQL 主库）
+ *    ClientEvents.AGENT_SEND → handleAgentSend() 类似，推给对应用户
+ *    ClientEvents.AGENT_JOIN / AGENT_LEAVE → 客服接入/结束服务，维护会话归属
+ *    'disconnect'           → handleDisconnect() 从在线表移除、释放服务关系
+ * 4) 历史数据：启动/管理员进入页面时 ws/db.ts loadCsHistory 从 cs_message 读最近消息；
+ *    REST 接口 routes/cs.ts 查在线用户/会话历史（内存）和会话列表（MySQL 从库）。
+ * 5) 降级：ws/db.ts 的建表/落库在 MySQL 不可用时只记告警不抛错，客服退化为纯内存模式。
+ * 【易错点】
+ *   - 在线用户/未读数在内存 ws/store.ts，重启清空；聊天消息落 MySQL cs_message 表。
+ *   - 客服注册必须校验登录与 admin 角色，普通用户不能冒充客服；用户端可以匿名连接。
+ *   - 鉴权用的是成员C 的 authService.verifyToken；文件头作者写“第八组”，归属按客服模块讲。
  */
 import { Server, type Socket } from 'socket.io';
 import type { Server as HttpServer } from 'http';
