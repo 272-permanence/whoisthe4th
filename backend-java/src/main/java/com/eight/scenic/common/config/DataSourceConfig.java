@@ -84,6 +84,8 @@ public class DataSourceConfig {
         };
         routing.setDefaultTargetDataSource(masterDataSource);
         routing.setTargetDataSources(targets);
+        // 必须显式初始化，否则路由表处于未就绪状态，运行时抛「DataSource router not initialized」
+        routing.afterPropertiesSet();
         return new LazyConnectionDataSourceProxy(routing);
     }
 
