@@ -6,6 +6,9 @@ application-dev.yml
 .env
 .env.local
 
+# 上传文件目录（运行时生成，不进仓库；对齐 Express 版 backend/uploads/）
+uploads/
+
 # IDE
 .idea/
 *.iml
